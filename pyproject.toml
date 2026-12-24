@@ -1,0 +1,52 @@
+[project]
+name = "fabric-realtime-direct-lake"
+version = "0.1.0"
+description = "Live operations on Microsoft Fabric: Eventstream, Eventhouse, a medallion lakehouse and Direct Lake, promoted from dev to prod."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "confluent-kafka==2.16.2",
+    "httpx>=0.28",
+    "pyarrow>=21",
+]
+
+[project.optional-dependencies]
+azure = [
+    "azure-identity>=1.25",
+    "azure-keyvault-secrets>=4.10",
+    "azure-storage-file-datalake>=12.21",
+]
+deploy = ["azure-identity>=1.25", "fabric-cicd==1.6.0", "ms-fabric-cli==1.9.0"]
+
+[project.scripts]
+opsgen = "generator.cli:main"
+opslocal = "local.cli:main"
+opsdeploy = "deploy.cli:main"
+opscap = "capacity.cli:main"
+
+[dependency-groups]
+dev = ["jsonschema>=4.25", "pytest==9.2.0", "pytest-xdist>=3.8", "pyyaml>=6.0", "referencing>=0.36", "ruff==0.17.8"]
+spark = ["pyspark==4.0.1"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["generator", "local", "deploy", "capacity"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "kusto: needs the Kusto emulator (docker compose up -d --wait kusto)",
+    "kafka: needs the local Kafka broker (docker compose up -d --wait kafka)",
+    "spark: needs Java 17 or 21 and the spark dependency group",
+    "fabric: needs a real Fabric workspace; runs after merge",
+]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["fabric"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

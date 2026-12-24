@@ -1,0 +1,35 @@
+relationship 0617f4e4-3b17-5875-a577-a579781efd73
+	fromColumn: Orders.'Date Key'
+	toColumn: Date.'Date Key'
+
+relationship 6ffb43a0-d6a4-5b74-8e97-b89c0373ee14
+	fromColumn: Orders.'Store Key'
+	toColumn: Store.'Store Key'
+
+relationship 1ba9e174-ae15-5d3b-8524-1c2017bd94b3
+	fromColumn: Orders.'Customer Key'
+	toColumn: Customer.'Customer Key'
+
+relationship cf789dad-1d56-5dd9-bf91-a83d0a4612c0
+	fromColumn: 'Order Items'.'Date Key'
+	toColumn: Date.'Date Key'
+
+relationship 92cd4d50-7d3f-5543-8620-2ed69dfb3896
+	fromColumn: 'Order Items'.'Store Key'
+	toColumn: Store.'Store Key'
+
+relationship a53f8167-c5bf-5f62-93ae-034866f21187
+	fromColumn: 'Order Items'.'Customer Key'
+	toColumn: Customer.'Customer Key'
+
+relationship 6a5f606a-0e65-58b0-991c-9a8a39580d47
+	fromColumn: 'Order Items'.'Product Key'
+	toColumn: Product.'Product Key'
+
+relationship 46029ebf-c6fe-5b2e-8d94-addb587a9c79
+	fromColumn: Payments.'Date Key'
+	toColumn: Date.'Date Key'
+
+relationship 08be1229-37bd-579b-80de-57192ab54da3
+	fromColumn: Payments.'Store Key'
+	toColumn: Store.'Store Key'

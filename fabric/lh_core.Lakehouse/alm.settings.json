@@ -1,0 +1,23 @@
+{
+  "version": "1.0.1",
+  "objectTypes": [
+    {
+      "name": "Shortcuts",
+      "state": "Enabled",
+      "subObjectTypes": [
+        {
+          "name": "Shortcuts.OneLake",
+          "state": "Enabled"
+        },
+        {
+          "name": "Shortcuts.AdlsGen2",
+          "state": "Enabled"
+        }
+      ]
+    },
+    {
+      "name": "DataAccessRoles",
+      "state": "Disabled"
+    }
+  ]
+}

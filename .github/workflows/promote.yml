@@ -1,0 +1,71 @@
+# After a merge: Git -> ops-dev -> ops-test -> (approval) -> ops-prod.
+# Off until the repository variable FABRIC_ENABLED is `true`. Setup: docs/promotion.md.
+name: Promote
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write # federated login: no client secret is stored in GitHub
+
+concurrency:
+  group: promote # two deployments at once would mix two changes
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  dev:
+    if: >-
+      vars.FABRIC_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: dev
+    steps: &setup
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --all-extras
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Update the stage and test it
+        run: |
+          case "$STAGE" in
+            dev)
+              uv run opsdeploy sync --commit "$COMMIT"
+              uv run opsdeploy check --stage dev
+              uv run pytest -m fabric
+              ;;
+            *) uv run opsdeploy promote --to "$STAGE" --note "Commit $COMMIT" ;;
+          esac
+        env:
+          STAGE: ${{ github.job }}
+          FABRIC_WORKSPACE: ops-dev
+          # Set these in the environment `dev`. Without them the spike test is skipped.
+          EVENTSTREAM_AUTH: entra
+          EVENTSTREAM_BOOTSTRAP: ${{ vars.EVENTSTREAM_BOOTSTRAP }}
+          EVENTSTREAM_TOPIC: ${{ vars.EVENTSTREAM_TOPIC }}
+
+  test:
+    needs: dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: test
+    steps: *setup
+
+  prod:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: prod # add a required reviewer to this environment: that is the approval
+    steps: *setup

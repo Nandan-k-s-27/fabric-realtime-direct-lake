@@ -1,0 +1,313 @@
+[
+  {
+    "uniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e",
+    "payload": {
+      "name": "Operations",
+      "type": "kqlQueries"
+    },
+    "type": "container-v1"
+  },
+  {
+    "uniqueIdentifier": "e5d1ce99-9ade-58de-8538-40271dcbdd58",
+    "payload": {
+      "name": "Payment failures query",
+      "runSettings": {
+        "executionIntervalInSeconds": 60
+      },
+      "query": {
+        "queryString": "PaymentFailureStatus()"
+      },
+      "eventhouseItem": {
+        "targetUniqueIdentifier": "4ca6e209-9742-5e34-96a9-227606f4e79a"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      }
+    },
+    "type": "kqlSource-v1"
+  },
+  {
+    "uniqueIdentifier": "6f64d988-5dc9-581a-832b-b7b08788bc00",
+    "payload": {
+      "name": "Payment failures rows",
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Event",
+        "instance": "{\"templateId\":\"SourceEvent\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"SourceEventStep\",\"id\":\"da5adb6b-3b8f-54d0-a1b7-26f38f2235bf\",\"rows\":[{\"name\":\"SourceSelector\",\"kind\":\"SourceReference\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"e5d1ce99-9ade-58de-8538-40271dcbdd58\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "df8a8aa5-0b16-5809-837a-6cd332622975",
+    "payload": {
+      "name": "Payment failures",
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Object"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "f5f355ed-c33d-55f1-9d83-dd9e82e9c3f7",
+    "payload": {
+      "name": "key",
+      "parentObject": {
+        "targetUniqueIdentifier": "df8a8aa5-0b16-5809-837a-6cd332622975"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Attribute",
+        "instance": "{\"templateId\":\"IdentityPartAttribute\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"IdPartStep\",\"id\":\"12f7202d-2118-59a9-8929-e46e2339fb71\",\"rows\":[{\"name\":\"TypeAssertion\",\"kind\":\"TypeAssertion\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"Text\"},{\"name\":\"format\",\"type\":\"string\",\"value\":\"\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "d4858832-5c7b-59b2-8014-e91c0e7886e1",
+    "payload": {
+      "name": "is_breach",
+      "parentObject": {
+        "targetUniqueIdentifier": "df8a8aa5-0b16-5809-837a-6cd332622975"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Attribute",
+        "instance": "{\"templateId\":\"BasicEventAttribute\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"EventSelectStep\",\"id\":\"062e941d-4d74-59fa-a0ab-86f7cd6cc6fb\",\"rows\":[{\"name\":\"EventSelector\",\"kind\":\"Event\",\"arguments\":[{\"kind\":\"EventReference\",\"type\":\"complex\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"6f64d988-5dc9-581a-832b-b7b08788bc00\"}],\"name\":\"event\"}]},{\"name\":\"EventFieldSelector\",\"kind\":\"EventField\",\"arguments\":[{\"name\":\"fieldName\",\"type\":\"string\",\"value\":\"is_breach\"}]}]},{\"name\":\"EventComputeStep\",\"id\":\"f8257ce8-ed0b-5937-aebd-eb1900a1f2ae\",\"rows\":[{\"name\":\"TypeAssertion\",\"kind\":\"TypeAssertion\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"Number\"},{\"name\":\"format\",\"type\":\"string\",\"value\":\"\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "6db017dc-bba3-5996-a3fc-c22c08cc99bb",
+    "payload": {
+      "name": "Payment failures",
+      "parentObject": {
+        "targetUniqueIdentifier": "df8a8aa5-0b16-5809-837a-6cd332622975"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Rule",
+        "instance": "{\"templateId\":\"AttributeTrigger\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"ScalarSelectStep\",\"id\":\"5190fb37-c688-5b90-9a8e-cac94b207182\",\"rows\":[{\"name\":\"AttributeSelector\",\"kind\":\"Attribute\",\"arguments\":[{\"kind\":\"AttributeReference\",\"type\":\"complex\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"d4858832-5c7b-59b2-8014-e91c0e7886e1\"}],\"name\":\"attribute\"}]}]},{\"name\":\"ScalarDetectStep\",\"id\":\"855f1601-4b75-5ca6-835c-841c2e68e0f5\",\"rows\":[{\"name\":\"NumberBecomes\",\"kind\":\"NumberBecomes\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"BecomesGreaterThan\"},{\"name\":\"value\",\"type\":\"number\",\"value\":0.5}]},{\"name\":\"OccurrenceOption\",\"kind\":\"EachTime\",\"arguments\":[]}]},{\"name\":\"ActStep\",\"id\":\"a850b7cc-9929-574f-bbdc-32303abf6439\",\"rows\":[{\"name\":\"TeamsBinding\",\"kind\":\"TeamsMessage\",\"arguments\":[{\"name\":\"messageLocale\",\"type\":\"string\",\"value\":\"\"},{\"name\":\"recipients\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"ops-alerts@example.com\"}]},{\"name\":\"headline\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"Payment failure rate is high\"}]},{\"name\":\"optionalMessage\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"See docs/runbook.md for the first checks.\"}]},{\"name\":\"additionalInformation\",\"type\":\"array\",\"values\":[]}]}]}]}",
+        "settings": {
+          "shouldRun": false,
+          "shouldApplyRuleOnUpdate": false
+        }
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "795f7f14-e7ee-565c-a6a9-af4782691c86",
+    "payload": {
+      "name": "Silent store query",
+      "runSettings": {
+        "executionIntervalInSeconds": 60
+      },
+      "query": {
+        "queryString": "StoreStatus()"
+      },
+      "eventhouseItem": {
+        "targetUniqueIdentifier": "4ca6e209-9742-5e34-96a9-227606f4e79a"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      }
+    },
+    "type": "kqlSource-v1"
+  },
+  {
+    "uniqueIdentifier": "d699dffd-caae-5185-9054-c9607bbb3c84",
+    "payload": {
+      "name": "Silent store rows",
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Event",
+        "instance": "{\"templateId\":\"SourceEvent\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"SourceEventStep\",\"id\":\"5d5b687c-2b47-539f-a9fc-60a07e2c840f\",\"rows\":[{\"name\":\"SourceSelector\",\"kind\":\"SourceReference\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"795f7f14-e7ee-565c-a6a9-af4782691c86\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "6e436962-d7d9-5725-99bd-8430544e8f54",
+    "payload": {
+      "name": "Silent store",
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Object"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "294a0a7e-d47f-5bbd-80b4-9553540b65e5",
+    "payload": {
+      "name": "store_id",
+      "parentObject": {
+        "targetUniqueIdentifier": "6e436962-d7d9-5725-99bd-8430544e8f54"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Attribute",
+        "instance": "{\"templateId\":\"IdentityPartAttribute\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"IdPartStep\",\"id\":\"a1e7ad4f-e0f4-5d27-97e5-edfc9d1835fa\",\"rows\":[{\"name\":\"TypeAssertion\",\"kind\":\"TypeAssertion\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"Text\"},{\"name\":\"format\",\"type\":\"string\",\"value\":\"\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "4151138b-c961-5623-bbf9-1c916fbee427",
+    "payload": {
+      "name": "is_breach",
+      "parentObject": {
+        "targetUniqueIdentifier": "6e436962-d7d9-5725-99bd-8430544e8f54"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Attribute",
+        "instance": "{\"templateId\":\"BasicEventAttribute\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"EventSelectStep\",\"id\":\"3a99d479-78b1-5e6d-9fbe-70d4cc27b8fa\",\"rows\":[{\"name\":\"EventSelector\",\"kind\":\"Event\",\"arguments\":[{\"kind\":\"EventReference\",\"type\":\"complex\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"d699dffd-caae-5185-9054-c9607bbb3c84\"}],\"name\":\"event\"}]},{\"name\":\"EventFieldSelector\",\"kind\":\"EventField\",\"arguments\":[{\"name\":\"fieldName\",\"type\":\"string\",\"value\":\"is_breach\"}]}]},{\"name\":\"EventComputeStep\",\"id\":\"77e9499f-bb55-5b19-98e1-ede1f74b2c75\",\"rows\":[{\"name\":\"TypeAssertion\",\"kind\":\"TypeAssertion\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"Number\"},{\"name\":\"format\",\"type\":\"string\",\"value\":\"\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "f1b88a8a-8ef4-56c9-9ad2-960e4aec681a",
+    "payload": {
+      "name": "Silent store",
+      "parentObject": {
+        "targetUniqueIdentifier": "6e436962-d7d9-5725-99bd-8430544e8f54"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Rule",
+        "instance": "{\"templateId\":\"AttributeTrigger\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"ScalarSelectStep\",\"id\":\"a510b416-33a4-587c-876c-2c2c50de5449\",\"rows\":[{\"name\":\"AttributeSelector\",\"kind\":\"Attribute\",\"arguments\":[{\"kind\":\"AttributeReference\",\"type\":\"complex\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"4151138b-c961-5623-bbf9-1c916fbee427\"}],\"name\":\"attribute\"}]}]},{\"name\":\"ScalarDetectStep\",\"id\":\"6c15dfd9-a288-5ebc-9ed3-809990c16c51\",\"rows\":[{\"name\":\"NumberBecomes\",\"kind\":\"NumberBecomes\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"BecomesGreaterThan\"},{\"name\":\"value\",\"type\":\"number\",\"value\":0.5}]},{\"name\":\"OccurrenceOption\",\"kind\":\"EachTime\",\"arguments\":[]}]},{\"name\":\"ActStep\",\"id\":\"ab32e1bc-f209-5b5f-a0c4-7b9adbfd7b64\",\"rows\":[{\"name\":\"TeamsBinding\",\"kind\":\"TeamsMessage\",\"arguments\":[{\"name\":\"messageLocale\",\"type\":\"string\",\"value\":\"\"},{\"name\":\"recipients\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"ops-alerts@example.com\"}]},{\"name\":\"headline\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"A store stopped receiving orders\"}]},{\"name\":\"optionalMessage\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"See docs/runbook.md for the first checks.\"}]},{\"name\":\"additionalInformation\",\"type\":\"array\",\"values\":[]}]}]}]}",
+        "settings": {
+          "shouldRun": false,
+          "shouldApplyRuleOnUpdate": false
+        }
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "9ab44d0c-7705-5a66-8f67-c225ecd57d5e",
+    "payload": {
+      "name": "Pipeline health query",
+      "runSettings": {
+        "executionIntervalInSeconds": 60
+      },
+      "query": {
+        "queryString": "PipelineHealth()"
+      },
+      "eventhouseItem": {
+        "targetUniqueIdentifier": "4ca6e209-9742-5e34-96a9-227606f4e79a"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      }
+    },
+    "type": "kqlSource-v1"
+  },
+  {
+    "uniqueIdentifier": "52d13e07-dd3f-5345-aee1-ad8fcd4d055a",
+    "payload": {
+      "name": "Pipeline health rows",
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Event",
+        "instance": "{\"templateId\":\"SourceEvent\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"SourceEventStep\",\"id\":\"5cc23361-e329-5b8b-8873-aea101c0226f\",\"rows\":[{\"name\":\"SourceSelector\",\"kind\":\"SourceReference\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"9ab44d0c-7705-5a66-8f67-c225ecd57d5e\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "ab4df40e-cded-578e-b4f6-60d0b623e458",
+    "payload": {
+      "name": "Pipeline health",
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Object"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "ff2b14e8-055a-5f30-94c8-bc29f7e4f21c",
+    "payload": {
+      "name": "signal",
+      "parentObject": {
+        "targetUniqueIdentifier": "ab4df40e-cded-578e-b4f6-60d0b623e458"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Attribute",
+        "instance": "{\"templateId\":\"IdentityPartAttribute\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"IdPartStep\",\"id\":\"54e0f876-9647-56dc-85bf-4f21128c546e\",\"rows\":[{\"name\":\"TypeAssertion\",\"kind\":\"TypeAssertion\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"Text\"},{\"name\":\"format\",\"type\":\"string\",\"value\":\"\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "22ccb691-68b7-5092-855c-977957607326",
+    "payload": {
+      "name": "is_breach",
+      "parentObject": {
+        "targetUniqueIdentifier": "ab4df40e-cded-578e-b4f6-60d0b623e458"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Attribute",
+        "instance": "{\"templateId\":\"BasicEventAttribute\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"EventSelectStep\",\"id\":\"8b535df8-01ed-5b8b-b9fc-3d059cfbdb95\",\"rows\":[{\"name\":\"EventSelector\",\"kind\":\"Event\",\"arguments\":[{\"kind\":\"EventReference\",\"type\":\"complex\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"52d13e07-dd3f-5345-aee1-ad8fcd4d055a\"}],\"name\":\"event\"}]},{\"name\":\"EventFieldSelector\",\"kind\":\"EventField\",\"arguments\":[{\"name\":\"fieldName\",\"type\":\"string\",\"value\":\"is_breach\"}]}]},{\"name\":\"EventComputeStep\",\"id\":\"8a123263-a8ae-5198-90d9-653cecdbbb85\",\"rows\":[{\"name\":\"TypeAssertion\",\"kind\":\"TypeAssertion\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"Number\"},{\"name\":\"format\",\"type\":\"string\",\"value\":\"\"}]}]}]}"
+      }
+    },
+    "type": "timeSeriesView-v1"
+  },
+  {
+    "uniqueIdentifier": "43de4c9a-2715-5c92-9ce8-db14ea0e54bf",
+    "payload": {
+      "name": "Pipeline health",
+      "parentObject": {
+        "targetUniqueIdentifier": "ab4df40e-cded-578e-b4f6-60d0b623e458"
+      },
+      "parentContainer": {
+        "targetUniqueIdentifier": "97fd0a96-83ed-52c9-b076-5e8d5f6cda4e"
+      },
+      "definition": {
+        "type": "Rule",
+        "instance": "{\"templateId\":\"AttributeTrigger\",\"templateVersion\":\"1.1\",\"steps\":[{\"name\":\"ScalarSelectStep\",\"id\":\"f442753f-db0f-5303-ab56-587e0e533737\",\"rows\":[{\"name\":\"AttributeSelector\",\"kind\":\"Attribute\",\"arguments\":[{\"kind\":\"AttributeReference\",\"type\":\"complex\",\"arguments\":[{\"name\":\"entityId\",\"type\":\"string\",\"value\":\"22ccb691-68b7-5092-855c-977957607326\"}],\"name\":\"attribute\"}]}]},{\"name\":\"ScalarDetectStep\",\"id\":\"b53120f0-89bf-5f98-af1e-9e12eb534c9f\",\"rows\":[{\"name\":\"NumberBecomes\",\"kind\":\"NumberBecomes\",\"arguments\":[{\"name\":\"op\",\"type\":\"string\",\"value\":\"BecomesGreaterThan\"},{\"name\":\"value\",\"type\":\"number\",\"value\":0.5}]},{\"name\":\"OccurrenceOption\",\"kind\":\"EachTime\",\"arguments\":[]}]},{\"name\":\"ActStep\",\"id\":\"392217cf-3f6a-541f-863b-d7036a8f44cd\",\"rows\":[{\"name\":\"TeamsBinding\",\"kind\":\"TeamsMessage\",\"arguments\":[{\"name\":\"messageLocale\",\"type\":\"string\",\"value\":\"\"},{\"name\":\"recipients\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"ops-alerts@example.com\"}]},{\"name\":\"headline\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"The live pipeline needs attention\"}]},{\"name\":\"optionalMessage\",\"type\":\"array\",\"values\":[{\"type\":\"string\",\"value\":\"See docs/runbook.md for the first checks.\"}]},{\"name\":\"additionalInformation\",\"type\":\"array\",\"values\":[]}]}]}]}",
+        "settings": {
+          "shouldRun": false,
+          "shouldApplyRuleOnUpdate": false
+        }
+      }
+    },
+    "type": "timeSeriesView-v1"
+  }
+]

@@ -1,0 +1,82 @@
+/// One row per payment attempt, from the live events.
+table Payments
+	lineageTag: f022dbfb-e944-514e-b104-895070ce4d2b
+
+	/// All attempts, including retries.
+	measure 'Payment Attempts' = COUNTROWS(Payments)
+		formatString: #,0
+		displayFolder: Payments
+		lineageTag: 34fa593b-ad7b-5f9e-831b-f5a5216b7e64
+
+	/// Attempts that failed.
+	measure 'Payment Failures' = CALCULATE([Payment Attempts], Payments[Succeeded] = FALSE())
+		formatString: #,0
+		displayFolder: Payments
+		lineageTag: ecc94336-96ef-5d58-a220-97a026f4674d
+
+	/// Failed share of attempts.
+	measure 'Payment Failure %' = DIVIDE([Payment Failures], [Payment Attempts])
+		formatString: 0.0%
+		displayFolder: Payments
+		lineageTag: fc58993b-1633-55dc-8baa-8d35d2413477
+
+	column 'Event ID'
+		dataType: string
+		isHidden
+		lineageTag: 4bcba26b-208c-5b87-a887-ee7cad6e92fb
+		summarizeBy: none
+		sourceColumn: event_id
+
+	column 'Order ID'
+		dataType: int64
+		isHidden
+		lineageTag: 50db97fc-b1e7-5a30-92e6-d356453bd2ae
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column 'Date Key'
+		dataType: int64
+		isHidden
+		lineageTag: ba02f809-6e2f-567a-a681-a23e8f8b6f2b
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column 'Store Key'
+		dataType: int64
+		isHidden
+		lineageTag: ae267a0c-d64e-51d1-8cf0-d779b9f4d338
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column Provider
+		dataType: string
+		lineageTag: eadc5921-acfb-57a5-8bdf-9fb19a8a88cf
+		summarizeBy: none
+		sourceColumn: provider
+
+	column 'Paid At'
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: e440fbd0-db15-5e01-92b7-0b8569ffad93
+		summarizeBy: none
+		sourceColumn: paid_at
+
+	column Succeeded
+		dataType: boolean
+		lineageTag: acd546ee-e7f3-5903-bb0c-2e91b7230974
+		summarizeBy: none
+		sourceColumn: succeeded
+
+	column Amount
+		dataType: decimal
+		isHidden
+		lineageTag: c8507d23-f681-5bf9-b956-2d60e9099164
+		summarizeBy: none
+		sourceColumn: amount
+
+	partition Payments = entity
+		mode: directLake
+		source
+			entityName: fact_payments
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

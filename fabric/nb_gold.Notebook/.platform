@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_gold",
+    "description": "Defines the Gold star schema that the Direct Lake model reads."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "ba7d5eaa-8ec3-54a6-b013-1ae4b2278f62"
+  }
+}

@@ -1,0 +1,10 @@
+// Raw keeps the untouched message, so a parsing mistake can be replayed.
+.create-merge table AppEventsRaw (payload: dynamic) with (docstring = "Every message as received")
+
+// The Eventstream destination maps the whole message to one column.
+.create-or-alter table AppEventsRaw ingestion json mapping "app_events_payload"
+'[{"column": "payload", "path": "$", "datatype": "dynamic"}]'
+
+.create-merge table AppEvents (event_id: string, event_type: string, event_time: datetime, order_id: string, store_id: string, city: string, provider: string, amount: decimal, ingested_at: datetime) with (docstring = "Parsed events. May contain duplicates: count from AppEventsUnique")
+
+.create-merge table AppEventsRejected (payload: dynamic, reason: string, ingested_at: datetime) with (docstring = "Messages without a usable event_id or event_time")

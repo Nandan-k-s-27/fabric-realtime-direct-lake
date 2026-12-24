@@ -1,0 +1,65 @@
+/// Calendar, by Indian business day.
+table Date
+	lineageTag: 1b4651cb-cd9d-5c49-88a8-5e1b8441c32e
+	dataCategory: Time
+
+	column 'Date Key'
+		dataType: int64
+		isHidden
+		lineageTag: 1d6bb4d5-a403-58f6-b0a8-801ce3b0769b
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: dd mmm yyyy
+		lineageTag: 84aa28c8-67ca-5fb1-b058-25be4976c9ef
+		summarizeBy: none
+		sourceColumn: date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: c6d3c562-139b-528c-abf5-04c5649e910a
+		summarizeBy: none
+		sourceColumn: year
+
+	column Quarter
+		dataType: string
+		lineageTag: 0c52026e-4027-5290-ad36-7d3b67f4791b
+		summarizeBy: none
+		sourceColumn: quarter
+
+	column Month
+		dataType: string
+		lineageTag: dce5ab4a-5439-5863-a9f7-d03a89065927
+		summarizeBy: none
+		sourceColumn: month
+
+	column Weekday
+		dataType: string
+		lineageTag: 8d043e90-bb9e-5bc8-b3b1-3fe3ef0a4cfc
+		summarizeBy: none
+		sourceColumn: weekday
+		sortByColumn: 'Weekday No'
+
+	column 'Weekday No'
+		dataType: int64
+		isHidden
+		lineageTag: efd29222-91d3-598c-8337-8c1f9103cd4b
+		summarizeBy: none
+		sourceColumn: weekday_no
+
+	column 'Is Weekend'
+		dataType: boolean
+		lineageTag: 5d43b01c-2aee-5b98-bc61-f91b2c83e5b3
+		summarizeBy: none
+		sourceColumn: is_weekend
+
+	partition Date = entity
+		mode: directLake
+		source
+			entityName: dim_date
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

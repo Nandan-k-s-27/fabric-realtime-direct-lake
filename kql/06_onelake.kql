@@ -1,0 +1,2 @@
+// Fabric only: exposes AppEvents as a Delta table in OneLake. The emulator does not know OneLake.
+.alter-merge table AppEvents policy mirroring dataformat = parquet with (IsEnabled = true)

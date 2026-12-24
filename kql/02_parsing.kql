@@ -1,0 +1,18 @@
+// The two functions are exact opposites, so every raw message lands in one table or the other.
+.create-or-alter function with (folder = "ingest", docstring = "Messages that can be used") ParseAppEvents() {
+    AppEventsRaw
+    | extend event_id = tostring(payload.event_id), event_time = todatetime(payload.event_time)
+    | where isnotempty(event_id) and isnotnull(event_time)
+    | project event_id, event_type = tostring(payload.event_type), event_time,
+              order_id = tostring(payload.order_id), store_id = tostring(payload.store_id),
+              city = tostring(payload.city), provider = tostring(payload.provider),
+              amount = todecimal(payload.amount), ingested_at = ingestion_time()
+}
+
+.create-or-alter function with (folder = "ingest", docstring = "Messages that cannot, and why") RejectAppEvents() {
+    AppEventsRaw
+    | extend no_id = isempty(tostring(payload.event_id)), no_time = isnull(todatetime(payload.event_time))
+    | where no_id or no_time
+    | project payload, reason = case(no_id and no_time, "missing event_id and event_time", no_id, "missing event_id", "missing event_time"),
+              ingested_at = ingestion_time()
+}

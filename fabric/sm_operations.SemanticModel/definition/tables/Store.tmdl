@@ -1,0 +1,42 @@
+/// Stores. City here drives row-level security.
+table Store
+	lineageTag: f2ae7372-6839-540f-962a-e0c5f0b4a963
+
+	column 'Store Key'
+		dataType: int64
+		isKey
+		isHidden
+		lineageTag: f60e07af-47f8-51f2-895d-5b87d873adf0
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column 'Store ID'
+		dataType: string
+		lineageTag: 670ad597-cb17-57c2-982a-66b7b75c162d
+		summarizeBy: none
+		sourceColumn: store_id
+
+	column 'Store Name'
+		dataType: string
+		lineageTag: 775b95aa-cbf8-531a-8976-a1629f637002
+		summarizeBy: none
+		sourceColumn: store_name
+
+	column City
+		dataType: string
+		lineageTag: e8d30f46-28bf-50f7-b1da-9decb4b5b9a2
+		summarizeBy: none
+		sourceColumn: city
+
+	column 'Promised Minutes'
+		dataType: int64
+		lineageTag: aad7a69e-0178-512f-b0fa-ff7f898e0daa
+		summarizeBy: none
+		sourceColumn: promised_minutes
+
+	partition Store = entity
+		mode: directLake
+		source
+			entityName: dim_store
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

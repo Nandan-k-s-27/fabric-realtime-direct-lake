@@ -1,0 +1,74 @@
+/// Last five minutes per city and provider, straight from the Eventhouse.
+table 'Live Payments'
+	lineageTag: 15186445-de5a-58e9-9df9-a8a8e0a750d5
+
+	/// Payment attempts in the last five minutes.
+	measure 'Live Attempts' = SUM('Live Payments'[Attempts])
+		formatString: #,0
+		displayFolder: Live
+		lineageTag: 48b70fc1-8d6b-5ee5-8b7b-1651152c8922
+
+	/// Failed attempts in the last five minutes.
+	measure 'Live Failures' = SUM('Live Payments'[Failures])
+		formatString: #,0
+		displayFolder: Live
+		lineageTag: 5f15bbc5-20b0-5dfe-b247-12f389c41044
+
+	/// Failed share in the last five minutes.
+	measure 'Live Failure %' = DIVIDE([Live Failures], [Live Attempts])
+		formatString: 0.0%
+		displayFolder: Live
+		lineageTag: 6f600efb-5362-5713-9dc5-4166f42841d4
+
+	/// City and provider pairs that meet the alert rule now.
+	measure 'Pairs In Breach' = SUM('Live Payments'[Is Breach]) + 0
+		formatString: #,0
+		displayFolder: Live
+		lineageTag: 02c48e6c-59c6-5427-a034-0408069fa258
+
+	column Key
+		dataType: string
+		lineageTag: 97cc03f8-9b75-527e-b186-dd6846d0e803
+		summarizeBy: none
+		sourceColumn: key
+
+	column City
+		dataType: string
+		lineageTag: 52940df5-d1b8-5636-85d0-b2c0a46604e6
+		summarizeBy: none
+		sourceColumn: city
+
+	column Provider
+		dataType: string
+		lineageTag: 59a8b8ea-3d6c-533f-b262-098995ef9fe4
+		summarizeBy: none
+		sourceColumn: provider
+
+	column Attempts
+		dataType: int64
+		isHidden
+		lineageTag: e84d687c-e43e-524e-b9a8-0abcc73a2518
+		summarizeBy: none
+		sourceColumn: attempts
+
+	column Failures
+		dataType: int64
+		isHidden
+		lineageTag: de7a9ce6-d163-5b62-b4b3-0fbe02a2473f
+		summarizeBy: none
+		sourceColumn: failures
+
+	column 'Is Breach'
+		dataType: int64
+		isHidden
+		lineageTag: aef4ba12-fcab-5aca-8e7a-a3f6626693ca
+		summarizeBy: none
+		sourceColumn: is_breach
+
+	partition 'Live Payments' = m
+		mode: directQuery
+		source =
+				let
+				    Source = AzureDataExplorer.Contents(EventhouseUri, "eh_ops", "PaymentFailureStatus()", [])
+				in
+				    Source

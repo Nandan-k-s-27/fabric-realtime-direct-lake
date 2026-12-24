@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Reflex",
+    "displayName": "act_operations",
+    "description": "Alerts on payment failures, silent stores and pipeline health"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "5f3a10ce-fc09-5c54-b553-f611d3ef1f2b"
+  }
+}

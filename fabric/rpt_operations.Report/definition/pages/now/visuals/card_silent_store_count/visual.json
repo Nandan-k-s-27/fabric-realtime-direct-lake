@@ -1,0 +1,72 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "card_silent_store_count",
+  "position": {
+    "x": 960,
+    "y": 24,
+    "z": 3,
+    "width": 296,
+    "height": 110,
+    "tabOrder": 3
+  },
+  "visual": {
+    "visualType": "card",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Silent Stores"
+                    }
+                  },
+                  "Property": "Silent Store Count"
+                }
+              },
+              "queryRef": "Live Silent Stores.Silent Store Count",
+              "nativeQueryRef": "Silent Store Count"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Silent Store Count'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Silent Store Count, current value'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

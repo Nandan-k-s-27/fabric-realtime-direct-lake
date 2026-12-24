@@ -1,0 +1,114 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "pairs",
+  "position": {
+    "x": 648,
+    "y": 150,
+    "z": 5,
+    "width": 608,
+    "height": 300,
+    "tabOrder": 5
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "Key"
+                }
+              },
+              "queryRef": "Live Payments.Key",
+              "nativeQueryRef": "Key"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "Live Attempts"
+                }
+              },
+              "queryRef": "Live Payments.Live Attempts",
+              "nativeQueryRef": "Live Attempts"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "Live Failures"
+                }
+              },
+              "queryRef": "Live Payments.Live Failures",
+              "nativeQueryRef": "Live Failures"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "Live Failure %"
+                }
+              },
+              "queryRef": "Live Payments.Live Failure %",
+              "nativeQueryRef": "Live Failure %"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'City and provider pairs'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Attempts and failures for each city and provider'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

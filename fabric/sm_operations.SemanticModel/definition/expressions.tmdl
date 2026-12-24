@@ -1,0 +1,19 @@
+/// Per stage. A deployment rule replaces this value in test and prod.
+expression WorkspaceId = "00000000-0000-0000-0000-000000000000" meta [IsParameterQuery = true, IsParameterQueryRequired = true, Type = "Text"]
+	lineageTag: a009679f-68b4-5915-af3c-62f62f057ef8
+
+/// Per stage. A deployment rule replaces this value in test and prod.
+expression LakehouseId = "00000000-0000-0000-0000-000000000000" meta [IsParameterQuery = true, IsParameterQueryRequired = true, Type = "Text"]
+	lineageTag: b9af650e-99dc-59e2-a89d-fb360b700890
+
+/// Per stage. Query URI of eh_ops.
+expression EventhouseUri = "https://replace-me.kusto.fabric.microsoft.com" meta [IsParameterQuery = true, IsParameterQueryRequired = true, Type = "Text"]
+	lineageTag: 1f1cb8b0-e6d2-5d7f-a2ae-2ad1b865f95b
+
+/// Direct Lake on OneLake: this connector never falls back to DirectQuery.
+expression 'DirectLake - lh_core' =
+		let
+		    Source = AzureStorage.DataLake("https://onelake.dfs.fabric.microsoft.com/" & WorkspaceId & "/" & LakehouseId, [HierarchicalNavigation = true])
+		in
+		    Source
+	lineageTag: 9c99a279-3a37-5792-8848-0bdc67bc2ca9

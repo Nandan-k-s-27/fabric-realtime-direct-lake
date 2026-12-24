@@ -1,0 +1,78 @@
+/// One row per product in an order.
+table 'Order Items'
+	lineageTag: db37e00a-adac-560d-aaba-808d906b8000
+
+	/// Completed sales at list price, before discount and refunds.
+	measure 'Item Sales' = CALCULATE(SUM('Order Items'[Gross Amount]), 'Order Items'[Is Completed] = TRUE())
+		formatString: "₹"#,0
+		displayFolder: Products
+		lineageTag: ea9a959c-ae54-568f-b68e-7b999e835b2c
+
+	/// Units in completed orders.
+	measure 'Units Sold' = CALCULATE(SUM('Order Items'[Quantity]), 'Order Items'[Is Completed] = TRUE())
+		formatString: #,0
+		displayFolder: Products
+		lineageTag: 9d30c9d3-5233-534f-a058-95cfe7cc8335
+
+	column 'Order ID'
+		dataType: int64
+		isHidden
+		lineageTag: 28af498e-acd6-5b19-aefe-742aab530ab9
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column 'Date Key'
+		dataType: int64
+		isHidden
+		lineageTag: dab29ce9-056f-5a92-8b40-cae92b0d1561
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column 'Store Key'
+		dataType: int64
+		isHidden
+		lineageTag: caa36837-1a30-5fe9-ac05-8ea158a2f255
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column 'Customer Key'
+		dataType: int64
+		isHidden
+		lineageTag: 26287d45-8a97-5052-98be-cd3fe492a8ca
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column 'Product Key'
+		dataType: int64
+		isHidden
+		lineageTag: 4442df38-bf72-560d-b9d4-bd469a51e26c
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column Quantity
+		dataType: int64
+		isHidden
+		lineageTag: d8c5c91b-2730-5aec-8ec1-8b6abadc1165
+		summarizeBy: none
+		sourceColumn: quantity
+
+	column 'Gross Amount'
+		dataType: decimal
+		isHidden
+		lineageTag: 0efb0118-dc55-51cf-b51f-cd972dba771b
+		summarizeBy: none
+		sourceColumn: gross_amount
+
+	column 'Is Completed'
+		dataType: boolean
+		isHidden
+		lineageTag: 36b9aee8-91e5-5e46-9f1f-f5947fe0a1fa
+		summarizeBy: none
+		sourceColumn: is_completed
+
+	partition 'Order Items' = entity
+		mode: directLake
+		source
+			entityName: fact_order_items
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

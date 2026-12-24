@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Eventstream",
+    "displayName": "es_app_events",
+    "description": "App events from the custom endpoint to the Eventhouse"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "3f360247-f8ad-575a-9ec9-1a146af239bd"
+  }
+}

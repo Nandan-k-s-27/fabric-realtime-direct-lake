@@ -1,0 +1,114 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "silent",
+  "position": {
+    "x": 648,
+    "y": 466,
+    "z": 6,
+    "width": 608,
+    "height": 230,
+    "tabOrder": 6
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Silent Stores"
+                    }
+                  },
+                  "Property": "Store ID"
+                }
+              },
+              "queryRef": "Live Silent Stores.Store ID",
+              "nativeQueryRef": "Store ID"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Silent Stores"
+                    }
+                  },
+                  "Property": "City"
+                }
+              },
+              "queryRef": "Live Silent Stores.City",
+              "nativeQueryRef": "City"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Silent Stores"
+                    }
+                  },
+                  "Property": "Last Order"
+                }
+              },
+              "queryRef": "Live Silent Stores.Last Order",
+              "nativeQueryRef": "Last Order"
+            },
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Silent Stores"
+                    }
+                  },
+                  "Property": "Minutes Silent"
+                }
+              },
+              "queryRef": "Live Silent Stores.Minutes Silent",
+              "nativeQueryRef": "Minutes Silent"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Stores without orders'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Stores that stopped receiving orders'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

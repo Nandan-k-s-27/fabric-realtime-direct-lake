@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_checks",
+    "description": "Data tests on Silver and Gold. Fails the run when any check fails."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "0b160e2e-3847-563b-8b9b-84af6ad83f65"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "KQLDatabase",
+    "displayName": "eh_ops",
+    "description": "Live events"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "4ca6e209-9742-5e34-96a9-227606f4e79a"
+  }
+}

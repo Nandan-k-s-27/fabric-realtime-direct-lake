@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "rpt_operations",
+    "description": "Now, Month and Store detail"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "5fe1e796-cf8a-524c-9476-d49c6990e6ac"
+  }
+}

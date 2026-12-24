@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Eventhouse",
+    "displayName": "eh_ops",
+    "description": "Live events"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "4ce31aba-75e9-5784-a2f0-ef178bd8ed55"
+  }
+}

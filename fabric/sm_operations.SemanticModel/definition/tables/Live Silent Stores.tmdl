@@ -1,0 +1,43 @@
+/// Stores that trade normally and have had no order for 15 minutes.
+table 'Live Silent Stores'
+	lineageTag: 1a03c6ab-5247-5ef6-a40b-0dc4973a5169
+
+	/// Stores silent now.
+	measure 'Silent Store Count' = COUNTROWS('Live Silent Stores') + 0
+		formatString: #,0
+		displayFolder: Live
+		lineageTag: a5b49125-4a69-520b-a774-35ab001adfa5
+
+	column 'Store ID'
+		dataType: string
+		lineageTag: 2b9a07ff-f239-5956-8ae6-4e67f6fcd525
+		summarizeBy: none
+		sourceColumn: store_id
+
+	column City
+		dataType: string
+		lineageTag: ffee1bd6-0455-5e7c-967f-a6fc14a94543
+		summarizeBy: none
+		sourceColumn: city
+
+	column 'Last Order'
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 15e5abd8-ede0-5b44-9301-44c251ce0a26
+		summarizeBy: none
+		sourceColumn: last_order
+
+	column 'Minutes Silent'
+		dataType: double
+		formatString: 0.0
+		lineageTag: 9b7cfdfc-f938-5ad3-8a51-515fc69939f6
+		summarizeBy: none
+		sourceColumn: minutes_silent
+
+	partition 'Live Silent Stores' = m
+		mode: directQuery
+		source =
+				let
+				    Source = AzureDataExplorer.Contents(EventhouseUri, "eh_ops", "SilentStores()", [])
+				in
+				    Source

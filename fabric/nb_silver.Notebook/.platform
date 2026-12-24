@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_silver",
+    "description": "Defines Bronze and Silver. Run after a definition changes; the schedule refreshes the data."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "e501b635-4acc-5828-aca7-6c2d53ef1fdc"
+  }
+}

@@ -1,0 +1,25 @@
+/// Which user may see which city. Read by row-level security.
+table 'City Access'
+	lineageTag: 5f5e4529-f77a-55bd-94ba-07f9eef618c3
+	isHidden
+
+	column 'User Principal Name'
+		dataType: string
+		isHidden
+		lineageTag: a7f365b0-afcf-593d-81d4-b11b10e645cf
+		summarizeBy: none
+		sourceColumn: user_principal_name
+
+	column City
+		dataType: string
+		isHidden
+		lineageTag: 7969476e-1acd-52c9-8c6a-69d5934d4030
+		summarizeBy: none
+		sourceColumn: city
+
+	partition 'City Access' = entity
+		mode: directLake
+		source
+			entityName: city_access
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

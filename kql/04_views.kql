@@ -1,0 +1,13 @@
+// Delivery can repeat an event. Everything that counts reads from here.
+.create-or-alter materialized-view AppEventsUnique on table AppEvents {
+    AppEvents
+    | summarize take_any(*) by event_id
+}
+
+// Allowed on top of another view only because that one is a take_any(*) deduplication.
+.create-or-alter materialized-view PaymentsPerMinute on materialized-view AppEventsUnique {
+    AppEventsUnique
+    | where event_type in ("payment_succeeded", "payment_failed")
+    | summarize attempts = count(), failures = countif(event_type == "payment_failed")
+        by minute = bin(event_time, 1m), city, provider
+}

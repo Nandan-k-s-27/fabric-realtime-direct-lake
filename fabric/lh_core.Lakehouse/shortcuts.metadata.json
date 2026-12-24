@@ -1,0 +1,74 @@
+[
+  {
+    "name": "orders",
+    "path": "/Files/landing",
+    "target": {
+      "type": "AdlsGen2",
+      "adlsGen2": {
+        "connectionId": "11111111-1111-1111-1111-111111111111",
+        "location": "https://REPLACE-ACCOUNT.dfs.core.windows.net",
+        "subpath": "/landing/orders"
+      }
+    }
+  },
+  {
+    "name": "order_items",
+    "path": "/Files/landing",
+    "target": {
+      "type": "AdlsGen2",
+      "adlsGen2": {
+        "connectionId": "11111111-1111-1111-1111-111111111111",
+        "location": "https://REPLACE-ACCOUNT.dfs.core.windows.net",
+        "subpath": "/landing/order_items"
+      }
+    }
+  },
+  {
+    "name": "customers",
+    "path": "/Files/landing",
+    "target": {
+      "type": "AdlsGen2",
+      "adlsGen2": {
+        "connectionId": "11111111-1111-1111-1111-111111111111",
+        "location": "https://REPLACE-ACCOUNT.dfs.core.windows.net",
+        "subpath": "/landing/customers"
+      }
+    }
+  },
+  {
+    "name": "stores",
+    "path": "/Files/landing",
+    "target": {
+      "type": "AdlsGen2",
+      "adlsGen2": {
+        "connectionId": "11111111-1111-1111-1111-111111111111",
+        "location": "https://REPLACE-ACCOUNT.dfs.core.windows.net",
+        "subpath": "/landing/stores"
+      }
+    }
+  },
+  {
+    "name": "products",
+    "path": "/Files/landing",
+    "target": {
+      "type": "AdlsGen2",
+      "adlsGen2": {
+        "connectionId": "11111111-1111-1111-1111-111111111111",
+        "location": "https://REPLACE-ACCOUNT.dfs.core.windows.net",
+        "subpath": "/landing/products"
+      }
+    }
+  },
+  {
+    "name": "app_events",
+    "path": "/Tables/bronze",
+    "target": {
+      "type": "OneLake",
+      "oneLake": {
+        "workspaceId": "00000000-0000-0000-0000-000000000000",
+        "itemId": "4ca6e209-9742-5e34-96a9-227606f4e79a",
+        "path": "Tables/AppEvents"
+      }
+    }
+  }
+]

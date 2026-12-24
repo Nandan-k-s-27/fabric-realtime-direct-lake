@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "KQLDashboard",
+    "displayName": "rtd_operations",
+    "description": "Is something going wrong right now?"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "6ace32e3-9708-5de3-9fde-0ee250975b15"
+  }
+}

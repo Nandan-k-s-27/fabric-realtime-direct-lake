@@ -1,0 +1,30 @@
+/// Customers, without names or contact details.
+table Customer
+	lineageTag: f6b74c8c-acd7-5e2c-8f10-72bc3a427ccc
+
+	column 'Customer Key'
+		dataType: int64
+		isKey
+		isHidden
+		lineageTag: ec537527-fd8b-53e7-beb3-1b2525ccab53
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column 'Home City'
+		dataType: string
+		lineageTag: db76a8fb-f549-547f-aebb-2ee09e2f18cf
+		summarizeBy: none
+		sourceColumn: home_city
+
+	column Segment
+		dataType: string
+		lineageTag: 61eb77ab-6ab7-5746-a6dc-91c6df5f2703
+		summarizeBy: none
+		sourceColumn: segment
+
+	partition Customer = entity
+		mode: directLake
+		source
+			entityName: dim_customer
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

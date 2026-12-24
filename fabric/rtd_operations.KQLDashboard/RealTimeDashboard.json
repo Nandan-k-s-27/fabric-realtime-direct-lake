@@ -1,0 +1,316 @@
+{
+  "schema_version": 75,
+  "autoRefresh": {
+    "enabled": true,
+    "defaultInterval": "30s",
+    "minInterval": "30s"
+  },
+  "tiles": [
+    {
+      "id": "77dc964f-e220-5bca-8611-92aad9e2204b",
+      "title": "Payment pairs that need attention",
+      "visualType": "table",
+      "pageId": "5727f330-be9b-5c3e-a557-521bdd2827d2",
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 5
+      },
+      "queryRef": {
+        "kind": "query",
+        "queryId": "e71b1618-a44d-5307-b254-be032aacdfd0"
+      },
+      "visualOptions": {
+        "table__enableRenderLinks": true,
+        "colorRulesDisabled": true,
+        "colorRules": [],
+        "crossFilter": [],
+        "crossFilterDisabled": false,
+        "drillthroughDisabled": false,
+        "drillthrough": []
+      }
+    },
+    {
+      "id": "4e36fdec-a543-58c8-af46-e251014d610d",
+      "title": "Stores that stopped receiving orders",
+      "visualType": "table",
+      "pageId": "5727f330-be9b-5c3e-a557-521bdd2827d2",
+      "layout": {
+        "x": 12,
+        "y": 0,
+        "width": 12,
+        "height": 5
+      },
+      "queryRef": {
+        "kind": "query",
+        "queryId": "683a2d6a-6d67-51b0-b912-09bec1dc5c38"
+      },
+      "visualOptions": {
+        "table__enableRenderLinks": true,
+        "colorRulesDisabled": true,
+        "colorRules": [],
+        "crossFilter": [],
+        "crossFilterDisabled": false,
+        "drillthroughDisabled": false,
+        "drillthrough": []
+      }
+    },
+    {
+      "id": "ffa8a97c-dac4-54c2-94b7-9616ee933cad",
+      "title": "Payment failure rate by provider",
+      "visualType": "line",
+      "pageId": "5727f330-be9b-5c3e-a557-521bdd2827d2",
+      "layout": {
+        "x": 0,
+        "y": 5,
+        "width": 12,
+        "height": 7
+      },
+      "queryRef": {
+        "kind": "query",
+        "queryId": "1dc86dd0-1e2d-5b63-8068-330875fc7260"
+      },
+      "visualOptions": {
+        "multipleYAxes": {
+          "base": {
+            "id": "-1",
+            "label": "",
+            "columns": [],
+            "yAxisScale": "linear",
+            "yAxisMaximumValue": null,
+            "yAxisMinimumValue": null,
+            "horizontalLines": []
+          },
+          "additional": [],
+          "showMultiplePanels": false
+        },
+        "seriesColors": {},
+        "hideLegend": false,
+        "legendLocation": "bottom",
+        "xColumnTitle": "",
+        "xColumn": "minute",
+        "yColumns": [
+          "failure_rate"
+        ],
+        "seriesColumns": [
+          "provider"
+        ],
+        "xAxisScale": "linear",
+        "verticalLine": "",
+        "crossFilter": [],
+        "crossFilterDisabled": false,
+        "drillthroughDisabled": false,
+        "drillthrough": [],
+        "selectedDataOnLoad": {
+          "all": true,
+          "limit": 10
+        }
+      }
+    },
+    {
+      "id": "19003e21-a29b-5048-9245-38da20b25cdc",
+      "title": "Orders per minute by city",
+      "visualType": "line",
+      "pageId": "5727f330-be9b-5c3e-a557-521bdd2827d2",
+      "layout": {
+        "x": 12,
+        "y": 5,
+        "width": 12,
+        "height": 7
+      },
+      "queryRef": {
+        "kind": "query",
+        "queryId": "482adf4e-9713-55e2-a8a3-07b5d0d26bb3"
+      },
+      "visualOptions": {
+        "multipleYAxes": {
+          "base": {
+            "id": "-1",
+            "label": "",
+            "columns": [],
+            "yAxisScale": "linear",
+            "yAxisMaximumValue": null,
+            "yAxisMinimumValue": null,
+            "horizontalLines": []
+          },
+          "additional": [],
+          "showMultiplePanels": false
+        },
+        "seriesColors": {},
+        "hideLegend": false,
+        "legendLocation": "bottom",
+        "xColumnTitle": "",
+        "xColumn": "minute",
+        "yColumns": [
+          "orders"
+        ],
+        "seriesColumns": [
+          "city"
+        ],
+        "xAxisScale": "linear",
+        "verticalLine": "",
+        "crossFilter": [],
+        "crossFilterDisabled": false,
+        "drillthroughDisabled": false,
+        "drillthrough": [],
+        "selectedDataOnLoad": {
+          "all": true,
+          "limit": 10
+        }
+      }
+    },
+    {
+      "id": "64fb7d39-8aab-5e67-a589-46aa4e685ab1",
+      "title": "Pipeline health",
+      "visualType": "table",
+      "pageId": "5727f330-be9b-5c3e-a557-521bdd2827d2",
+      "layout": {
+        "x": 0,
+        "y": 12,
+        "width": 12,
+        "height": 5
+      },
+      "queryRef": {
+        "kind": "query",
+        "queryId": "e1c265b6-0606-535f-bce9-d5e76bfd709c"
+      },
+      "visualOptions": {
+        "table__enableRenderLinks": true,
+        "colorRulesDisabled": true,
+        "colorRules": [],
+        "crossFilter": [],
+        "crossFilterDisabled": false,
+        "drillthroughDisabled": false,
+        "drillthrough": []
+      }
+    },
+    {
+      "id": "fd331481-00b3-55d7-a6d6-0277efc28515",
+      "title": "Rejected messages by reason",
+      "visualType": "table",
+      "pageId": "5727f330-be9b-5c3e-a557-521bdd2827d2",
+      "layout": {
+        "x": 12,
+        "y": 12,
+        "width": 12,
+        "height": 5
+      },
+      "queryRef": {
+        "kind": "query",
+        "queryId": "abfaa333-cb94-5331-8aff-6d2738bab257"
+      },
+      "visualOptions": {
+        "table__enableRenderLinks": true,
+        "colorRulesDisabled": true,
+        "colorRules": [],
+        "crossFilter": [],
+        "crossFilterDisabled": false,
+        "drillthroughDisabled": false,
+        "drillthrough": []
+      }
+    }
+  ],
+  "baseQueries": [],
+  "parameters": [
+    {
+      "kind": "duration",
+      "id": "acbac945-2d22-594a-af06-6fadeee31229",
+      "displayName": "Time range",
+      "description": "",
+      "beginVariableName": "_startTime",
+      "endVariableName": "_endTime",
+      "defaultValue": {
+        "kind": "dynamic",
+        "count": 1,
+        "unit": "hours"
+      },
+      "showOnPages": {
+        "kind": "all"
+      }
+    }
+  ],
+  "dataSources": [
+    {
+      "kind": "kusto-trident",
+      "clusterUri": "",
+      "name": "eh_ops",
+      "databaseArtifactId": "4ca6e209-9742-5e34-96a9-227606f4e79a",
+      "database": "4ca6e209-9742-5e34-96a9-227606f4e79a",
+      "workspace": "00000000-0000-0000-0000-000000000000",
+      "id": "008f55b1-397b-5d1f-82cb-a112bb263725"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Now",
+      "id": "5727f330-be9b-5c3e-a557-521bdd2827d2"
+    }
+  ],
+  "queries": [
+    {
+      "dataSource": {
+        "kind": "inline",
+        "dataSourceId": "008f55b1-397b-5d1f-82cb-a112bb263725"
+      },
+      "text": "PaymentFailureAlerts()\n| project key, attempts, failures, failure_rate = round(failure_rate, 3)",
+      "id": "e71b1618-a44d-5307-b254-be032aacdfd0",
+      "usedVariables": []
+    },
+    {
+      "dataSource": {
+        "kind": "inline",
+        "dataSourceId": "008f55b1-397b-5d1f-82cb-a112bb263725"
+      },
+      "text": "SilentStores()\n| project store_id, city, last_order, minutes_silent = round(minutes_silent, 1)",
+      "id": "683a2d6a-6d67-51b0-b912-09bec1dc5c38",
+      "usedVariables": []
+    },
+    {
+      "dataSource": {
+        "kind": "inline",
+        "dataSourceId": "008f55b1-397b-5d1f-82cb-a112bb263725"
+      },
+      "text": "PaymentsPerMinute\n| where minute between (_startTime .. _endTime)\n| summarize attempts = sum(attempts), failures = sum(failures) by bin(minute, 1m), provider\n| project minute, provider, failure_rate = todouble(failures) / attempts\n| order by minute asc",
+      "id": "1dc86dd0-1e2d-5b63-8068-330875fc7260",
+      "usedVariables": [
+        "_startTime",
+        "_endTime"
+      ]
+    },
+    {
+      "dataSource": {
+        "kind": "inline",
+        "dataSourceId": "008f55b1-397b-5d1f-82cb-a112bb263725"
+      },
+      "text": "AppEventsUnique\n| where event_type == \"order_placed\" and event_time between (_startTime .. _endTime)\n| summarize orders = count() by minute = bin(event_time, 1m), city\n| order by minute asc",
+      "id": "482adf4e-9713-55e2-a8a3-07b5d0d26bb3",
+      "usedVariables": [
+        "_startTime",
+        "_endTime"
+      ]
+    },
+    {
+      "dataSource": {
+        "kind": "inline",
+        "dataSourceId": "008f55b1-397b-5d1f-82cb-a112bb263725"
+      },
+      "text": "PipelineHealth()",
+      "id": "e1c265b6-0606-535f-bce9-d5e76bfd709c",
+      "usedVariables": []
+    },
+    {
+      "dataSource": {
+        "kind": "inline",
+        "dataSourceId": "008f55b1-397b-5d1f-82cb-a112bb263725"
+      },
+      "text": "AppEventsRejected\n| where ingested_at between (_startTime .. _endTime)\n| summarize messages = count(), newest = max(ingested_at) by reason",
+      "id": "abfaa333-cb94-5331-8aff-6d2738bab257",
+      "usedVariables": [
+        "_startTime",
+        "_endTime"
+      ]
+    }
+  ],
+  "embeddedApps": []
+}

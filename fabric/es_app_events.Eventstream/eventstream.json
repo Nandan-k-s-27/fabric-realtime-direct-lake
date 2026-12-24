@@ -1,0 +1,45 @@
+{
+  "sources": [
+    {
+      "id": "90fa41a3-62e8-5c1f-a059-9e6a6eb915b3",
+      "name": "app-events",
+      "type": "CustomEndpoint",
+      "properties": {}
+    }
+  ],
+  "destinations": [
+    {
+      "id": "bc100da0-a9f9-5392-9708-f0ad6fd42f68",
+      "name": "eventhouse",
+      "type": "Eventhouse",
+      "properties": {
+        "dataIngestionMode": "DirectIngestion",
+        "workspaceId": "00000000-0000-0000-0000-000000000000",
+        "itemId": "4ca6e209-9742-5e34-96a9-227606f4e79a",
+        "tableName": "AppEventsRaw",
+        "connectionName": "es-app-events-to-eh-ops",
+        "mappingRuleName": "app_events_payload"
+      },
+      "inputNodes": [
+        {
+          "name": "es_app_events-stream"
+        }
+      ]
+    }
+  ],
+  "streams": [
+    {
+      "id": "2e7fcd8c-d8fa-57ce-9b90-1ab2e937d0b4",
+      "name": "es_app_events-stream",
+      "type": "DefaultStream",
+      "properties": {},
+      "inputNodes": [
+        {
+          "name": "app-events"
+        }
+      ]
+    }
+  ],
+  "operators": [],
+  "compatibilityLevel": "1.0"
+}

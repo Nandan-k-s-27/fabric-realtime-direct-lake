@@ -1,0 +1,11 @@
+/// Sees only the cities listed for the user in gold.city_access. No row there means no data.
+role 'City Manager'
+	modelPermission: read
+
+	tablePermission 'City Access' = 'City Access'[User Principal Name] = USERPRINCIPALNAME()
+
+	tablePermission 'Live Payments' = 'Live Payments'[City] IN CALCULATETABLE(VALUES('City Access'[City]), 'City Access'[User Principal Name] = USERPRINCIPALNAME())
+
+	tablePermission 'Live Silent Stores' = 'Live Silent Stores'[City] IN CALCULATETABLE(VALUES('City Access'[City]), 'City Access'[User Principal Name] = USERPRINCIPALNAME())
+
+	tablePermission Store = Store[City] IN CALCULATETABLE(VALUES('City Access'[City]), 'City Access'[User Principal Name] = USERPRINCIPALNAME())

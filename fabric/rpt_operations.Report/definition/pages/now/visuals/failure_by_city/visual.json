@@ -1,0 +1,108 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "failure_by_city",
+  "position": {
+    "x": 24,
+    "y": 150,
+    "z": 4,
+    "width": 608,
+    "height": 546,
+    "tabOrder": 4
+  },
+  "visual": {
+    "visualType": "clusteredBarChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "City"
+                }
+              },
+              "queryRef": "Live Payments.City",
+              "nativeQueryRef": "City"
+            }
+          ]
+        },
+        "Series": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "Provider"
+                }
+              },
+              "queryRef": "Live Payments.Provider",
+              "nativeQueryRef": "Provider"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "Live Failure %"
+                }
+              },
+              "queryRef": "Live Payments.Live Failure %",
+              "nativeQueryRef": "Live Failure %"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Payment failure rate, last 5 minutes'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Failure rate by city and provider in the last five minutes'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

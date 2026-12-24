@@ -1,0 +1,72 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.13.0/schema.json",
+  "name": "card_pairs_in_breach",
+  "position": {
+    "x": 648,
+    "y": 24,
+    "z": 2,
+    "width": 296,
+    "height": 110,
+    "tabOrder": 2
+  },
+  "visual": {
+    "visualType": "card",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Live Payments"
+                    }
+                  },
+                  "Property": "Pairs In Breach"
+                }
+              },
+              "queryRef": "Live Payments.Pairs In Breach",
+              "nativeQueryRef": "Pairs In Breach"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Pairs In Breach'"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "general": [
+        {
+          "properties": {
+            "altText": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Pairs In Breach, current value'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

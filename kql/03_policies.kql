@@ -1,0 +1,21 @@
+.alter table AppEvents policy update
+@'[{"IsEnabled": true, "Source": "AppEventsRaw", "Query": "ParseAppEvents()", "IsTransactional": true}]'
+
+.alter table AppEventsRejected policy update
+@'[{"IsEnabled": true, "Source": "AppEventsRaw", "Query": "RejectAppEvents()", "IsTransactional": true}]'
+
+// The default batching window is 5 minutes, which would use up the whole alert budget on its own.
+.alter table AppEventsRaw policy ingestionbatching
+@'{"MaximumBatchingTimeSpan": "00:00:10", "MaximumNumberOfItems": 500, "MaximumRawDataSizeMB": 256}'
+
+.alter table AppEventsRaw policy retention
+@'{"SoftDeletePeriod": "7.00:00:00", "Recoverability": "Enabled"}'
+
+.alter table AppEventsRejected policy retention
+@'{"SoftDeletePeriod": "30.00:00:00", "Recoverability": "Enabled"}'
+
+// Retention also applies to the OneLake copy that Gold reads, so it must cover the reporting period.
+.alter table AppEvents policy retention
+@'{"SoftDeletePeriod": "730.00:00:00", "Recoverability": "Enabled"}'
+
+.alter table AppEvents policy caching hot = 31d

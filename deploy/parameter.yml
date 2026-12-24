@@ -1,0 +1,22 @@
+# Used only by `opsdeploy release` (fabric-cicd). The deployment pipeline uses rules instead: docs/promotion.md.
+# In Git the workspace id is all zeros and items refer to each other by logical id. fabric-cicd replaces both.
+# What is left are the three model parameters, which are plain text to it.
+find_replace:
+  - find_value: 'expression WorkspaceId = "([^"]*)"'
+    is_regex: "true"
+    replace_value:
+      test: "$workspace.$id"
+      prod: "$workspace.$id"
+    item_type: "SemanticModel"
+  - find_value: 'expression LakehouseId = "([^"]*)"'
+    is_regex: "true"
+    replace_value:
+      test: "$items.Lakehouse.lh_core.$id"
+      prod: "$items.Lakehouse.lh_core.$id"
+    item_type: "SemanticModel"
+  - find_value: 'expression EventhouseUri = "([^"]*)"'
+    is_regex: "true"
+    replace_value:
+      test: "$items.Eventhouse.eh_ops.$queryserviceuri"
+      prod: "$items.Eventhouse.eh_ops.$queryserviceuri"
+    item_type: "SemanticModel"

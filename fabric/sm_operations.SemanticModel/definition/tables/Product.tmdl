@@ -1,0 +1,37 @@
+/// Products.
+table Product
+	lineageTag: 618a5dda-c07f-550d-ba5d-02022e30ab28
+
+	column 'Product Key'
+		dataType: int64
+		isKey
+		isHidden
+		lineageTag: feab0f99-c7c6-54c0-a0db-ca3422efd612
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column 'Product Name'
+		dataType: string
+		lineageTag: 4940ecc1-0957-5f78-a990-5e80df0a7d20
+		summarizeBy: none
+		sourceColumn: product_name
+
+	column Category
+		dataType: string
+		lineageTag: aa042976-bfed-50d9-8e28-03e1c6ff3429
+		summarizeBy: none
+		sourceColumn: category
+
+	column 'List Price'
+		dataType: decimal
+		formatString: "₹"#,0
+		lineageTag: 36b3e954-9387-54bd-9464-6dfec9f92023
+		summarizeBy: none
+		sourceColumn: list_price
+
+	partition Product = entity
+		mode: directLake
+		source
+			entityName: dim_product
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

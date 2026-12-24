@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "sm_operations",
+    "description": "Direct Lake model over Gold, plus two live DirectQuery tables"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "d77ed2a7-fe9b-5404-9e6c-3c95a94b3e68"
+  }
+}

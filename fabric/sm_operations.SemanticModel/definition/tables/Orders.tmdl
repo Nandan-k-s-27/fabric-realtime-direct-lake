@@ -1,0 +1,153 @@
+/// One row per order.
+table Orders
+	lineageTag: 030e32f3-c31b-5301-9ab8-93c1f15a6700
+
+	/// Completed orders after discount and refunds.
+	measure 'Net Revenue' = SUM(Orders[Net Amount])
+		formatString: "₹"#,0
+		displayFolder: Revenue
+		lineageTag: 897548f5-0311-58fb-814f-53f552678d03
+
+	/// The same days one month earlier.
+	measure 'Net Revenue Previous Month' = CALCULATE([Net Revenue], DATEADD('Date'[Date], -1, MONTH))
+		formatString: "₹"#,0
+		displayFolder: Revenue
+		lineageTag: 27337cde-db8c-540b-89e5-473c6babddaa
+
+	/// Change against the previous month.
+	measure 'Net Revenue Change %' = DIVIDE([Net Revenue] - [Net Revenue Previous Month], [Net Revenue Previous Month])
+		formatString: 0.0%
+		displayFolder: Revenue
+		lineageTag: a5168610-4350-5163-8fe7-45d4ec8b8876
+
+	/// Delivered orders, including those refunded later.
+	measure 'Completed Orders' = CALCULATE(COUNTROWS(Orders), Orders[Is Completed] = TRUE())
+		formatString: #,0
+		displayFolder: Orders
+		lineageTag: 6b829aac-e1d1-5059-b657-0a8ba9565fdd
+
+	/// Net revenue per completed order.
+	measure 'Average Order Value' = DIVIDE([Net Revenue], [Completed Orders])
+		formatString: "₹"#,0.00
+		displayFolder: Revenue
+		lineageTag: af7784a9-47e0-5b6f-a4e1-62b49d464c5f
+
+	/// Completed orders delivered after the promised time.
+	measure 'Late Delivery %' = DIVIDE(CALCULATE([Completed Orders], KEEPFILTERS(Orders[Delivery Result] = "Late")), [Completed Orders])
+		formatString: 0.0%
+		displayFolder: Delivery
+		lineageTag: fb82cc9c-56e7-5ac5-b670-189a0dde6e6a
+
+	/// From order to delivery.
+	measure 'Average Delivery Minutes' = AVERAGE(Orders[Delivery Minutes])
+		formatString: 0.0
+		displayFolder: Delivery
+		lineageTag: 3ef3b779-d999-531a-b325-88e93ff64eab
+
+	/// New customers who ordered again within 30 days. Customers younger than 30 days are left out.
+	measure 'Repeat Rate 30d' = DIVIDE(SUM(Orders[Repeated Within 30d]), COUNT(Orders[Repeated Within 30d]))
+		formatString: 0.0%
+		displayFolder: Customers
+		lineageTag: 5c6d62ec-ed9b-5eae-8492-3258859788df
+
+	column 'Order ID'
+		dataType: int64
+		isHidden
+		lineageTag: 14e4dfeb-4309-5058-a45a-168022324f81
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column 'Date Key'
+		dataType: int64
+		isHidden
+		lineageTag: 79fcbde0-8c3d-5545-b676-59896bd27569
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column 'Customer Key'
+		dataType: int64
+		isHidden
+		lineageTag: 09cf5691-4f3c-511f-a920-d456762d21d1
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column 'Store Key'
+		dataType: int64
+		isHidden
+		lineageTag: 2ae71a8e-87e2-5b34-a144-6db4e425e81c
+		summarizeBy: none
+		sourceColumn: store_key
+
+	column Provider
+		dataType: string
+		lineageTag: 87ce1613-0ebb-54c3-a874-fef5c726632b
+		summarizeBy: none
+		sourceColumn: provider
+
+	column Status
+		dataType: string
+		lineageTag: 568c6ac4-e9a6-5c54-a51d-99ff70b3be1f
+		summarizeBy: none
+		sourceColumn: status
+
+	column 'Is Completed'
+		dataType: boolean
+		isHidden
+		lineageTag: 9eab5362-192a-54c9-9781-491f88010062
+		summarizeBy: none
+		sourceColumn: is_completed
+
+	column 'Order Amount'
+		dataType: decimal
+		isHidden
+		lineageTag: 832d78c6-513c-58da-acdb-960ca9f42ca9
+		summarizeBy: none
+		sourceColumn: order_amount
+
+	column 'Discount Amount'
+		dataType: decimal
+		isHidden
+		lineageTag: e511c930-225f-5005-b626-9b71bd19bb36
+		summarizeBy: none
+		sourceColumn: discount_amount
+
+	column 'Refund Amount'
+		dataType: decimal
+		isHidden
+		lineageTag: 8170def2-e0c8-544e-9a08-7e38f7b739b3
+		summarizeBy: none
+		sourceColumn: refund_amount
+
+	column 'Net Amount'
+		dataType: decimal
+		isHidden
+		lineageTag: f43e9066-d3be-5dd6-9d83-dbc67bacce41
+		summarizeBy: none
+		sourceColumn: net_amount
+
+	column 'Delivery Minutes'
+		dataType: double
+		isHidden
+		lineageTag: 18d98fcd-69e1-54a9-8259-61177255ec7d
+		summarizeBy: none
+		sourceColumn: delivery_minutes
+
+	column 'Delivery Result'
+		dataType: string
+		lineageTag: 3e20c3af-b0db-5b49-94fa-70f2d97345fd
+		summarizeBy: none
+		sourceColumn: delivery_result
+
+	column 'Repeated Within 30d'
+		dataType: int64
+		isHidden
+		lineageTag: 32097d8b-2862-57fb-9e50-28001c8f507f
+		summarizeBy: none
+		sourceColumn: repeated_within_30d
+
+	partition Orders = entity
+		mode: directLake
+		source
+			entityName: fact_orders
+			schemaName: gold
+			expressionSource: 'DirectLake - lh_core'

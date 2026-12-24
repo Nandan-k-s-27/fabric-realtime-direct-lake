@@ -1,0 +1,14 @@
+.env
+.venv/
+out/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+spark-warehouse/
+metastore_db/
+derby.log
+# Fabric and Power BI Desktop write these locally; they never belong in Git
+.pbi/
+*.pbicache

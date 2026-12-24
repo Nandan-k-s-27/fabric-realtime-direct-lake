@@ -1,0 +1,18 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-IN
+
+ref table Orders
+ref table 'Order Items'
+ref table Payments
+ref table Customer
+ref table Store
+ref table Product
+ref table Date
+ref table 'City Access'
+ref table 'Live Payments'
+ref table 'Live Silent Stores'
+
+ref role 'City Manager'
