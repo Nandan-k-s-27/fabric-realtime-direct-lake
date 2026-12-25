@@ -97,7 +97,8 @@ for entity, columns in ENTITIES.items():
 # typed = silver + quarantine always holds and a difference in totals can be explained.
 #
 # An order time before 2020, or later than its own file, counts as unreadable. One order in the year 9999 would
-# otherwise stretch `gold.dim_date` over 8,000 years.
+# otherwise stretch `gold.dim_date` over 8,000 years. The time is checked before the newest version is chosen, so that
+# a copy with a broken time never replaces a good one from the same file.
 
 # CELL ********************
 
@@ -110,9 +111,7 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(customer_id AS BIGINT)           AS customer_id,
 # MAGIC        customer_id                               AS customer_id_as_sent,
 # MAGIC        store_id,
-# MAGIC        CASE WHEN TRY_CAST(order_ts AS TIMESTAMP) >= TIMESTAMP '2020-01-01 00:00:00'
-# MAGIC              AND TRY_CAST(order_ts AS TIMESTAMP) < DATE_ADD(file_date, 2)
-# MAGIC             THEN TRY_CAST(order_ts AS TIMESTAMP) END AS order_ts,
+# MAGIC        checked_ts                                AS order_ts,
 # MAGIC        order_ts                                  AS order_ts_as_sent,
 # MAGIC        provider,
 # MAGIC        TRY_CAST(discount AS DECIMAL(18, 2))      AS discount,
@@ -127,11 +126,17 @@ for entity, columns in ENTITIES.items():
 # MAGIC     SELECT *,
 # MAGIC            ROW_NUMBER() OVER (
 # MAGIC                PARTITION BY TRY_CAST(order_id AS BIGINT)
-# MAGIC                ORDER BY file_date DESC, TRY_CAST(order_ts AS TIMESTAMP) DESC,
+# MAGIC                ORDER BY file_date DESC, checked_ts DESC NULLS LAST,
 # MAGIC                         TRY_CAST(delivered_ts AS TIMESTAMP) DESC, status DESC
 # MAGIC            ) AS version
-# MAGIC     FROM bronze.orders
-# MAGIC     WHERE TRY_CAST(order_id AS BIGINT) IS NOT NULL
+# MAGIC     FROM (
+# MAGIC         SELECT *,
+# MAGIC                CASE WHEN TRY_CAST(order_ts AS TIMESTAMP) >= TIMESTAMP '2020-01-01 00:00:00'
+# MAGIC                      AND TRY_CAST(order_ts AS TIMESTAMP) < DATE_ADD(file_date, 2)
+# MAGIC                     THEN TRY_CAST(order_ts AS TIMESTAMP) END AS checked_ts
+# MAGIC         FROM bronze.orders
+# MAGIC         WHERE TRY_CAST(order_id AS BIGINT) IS NOT NULL
+# MAGIC     )
 # MAGIC )
 # MAGIC WHERE version = 1
 # MAGIC UNION ALL
@@ -140,9 +145,7 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(customer_id AS BIGINT)           AS customer_id,
 # MAGIC        customer_id                               AS customer_id_as_sent,
 # MAGIC        store_id,
-# MAGIC        CASE WHEN TRY_CAST(order_ts AS TIMESTAMP) >= TIMESTAMP '2020-01-01 00:00:00'
-# MAGIC              AND TRY_CAST(order_ts AS TIMESTAMP) < DATE_ADD(file_date, 2)
-# MAGIC             THEN TRY_CAST(order_ts AS TIMESTAMP) END AS order_ts,
+# MAGIC        checked_ts                                AS order_ts,
 # MAGIC        order_ts                                  AS order_ts_as_sent,
 # MAGIC        provider,
 # MAGIC        TRY_CAST(discount AS DECIMAL(18, 2))      AS discount,
@@ -153,8 +156,14 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(promised_minutes AS INT)         AS promised_minutes,
 # MAGIC        TRY_CAST(delivered_ts AS TIMESTAMP)       AS delivered_ts,
 # MAGIC        file_date
-# MAGIC FROM bronze.orders
-# MAGIC WHERE TRY_CAST(order_id AS BIGINT) IS NULL;
+# MAGIC FROM (
+# MAGIC     SELECT *,
+# MAGIC            CASE WHEN TRY_CAST(order_ts AS TIMESTAMP) >= TIMESTAMP '2020-01-01 00:00:00'
+# MAGIC                  AND TRY_CAST(order_ts AS TIMESTAMP) < DATE_ADD(file_date, 2)
+# MAGIC                 THEN TRY_CAST(order_ts AS TIMESTAMP) END AS checked_ts
+# MAGIC     FROM bronze.orders
+# MAGIC     WHERE TRY_CAST(order_id AS BIGINT) IS NULL
+# MAGIC );
 
 # METADATA ********************
 

@@ -87,8 +87,10 @@
     let until = coalesce(at, now());
     let quiet_from = until - silence;
     let orders = AppEventsUnique | where event_type == "order_placed" and isnotempty(store_id) and event_time between ((until - remember - 1h) .. until);
-    // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that.
-    let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0;
+    // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that. After an outage every
+    // store looks silent until it sells again, so the feed must have been up for the whole silence: each 5 minutes, and the 5 before.
+    let slots_with_orders = toscalar(orders | where event_time > quiet_from - 5m | summarize by slot = bin(until - event_time, 5m) | count);
+    let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0 and slots_with_orders >= silence / 5m + 1;
     let last_orders = orders
         | summarize arg_max(event_time, city) by store_id
         | where event_time >= until - remember

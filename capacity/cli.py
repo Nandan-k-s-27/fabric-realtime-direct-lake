@@ -141,7 +141,9 @@ def report(args) -> dict:
     results = {}
     for path in sorted(RESULTS.glob("*.json")):
         result = json.loads(path.read_text(encoding="utf-8"))
-        results[result["sku"]] = result
+        # A run that stopped before the pause test must not replace a complete one.
+        if "pause" in result or "pause" not in results.get(result["sku"], {}):
+            results[result["sku"]] = result
     body = table(results) if results else "No run yet. This table is written by `opscap report`."
     text = REPORT.read_text(encoding="utf-8")
     if text.count(START) != 1 or text.count(END) != 1 or text.index(START) >= text.index(END):

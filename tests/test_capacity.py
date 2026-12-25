@@ -249,3 +249,10 @@ def test_the_report_never_hides_a_missing_measurement(tmp_path, monkeypatch):
     assert "| Gold refresh | 3 s |" in text
     assert "| Seconds to pause | not measured |" in text
     assert "| Billed after the pause | not measured |" in text
+
+    # A later run that stopped early must not replace a complete one.
+    cli.save(run | {"pause": {"seconds_to_pause": 7}}, "F2", tmp_path / "F2_20270103T100000.json")
+    cli.save(run | {"gold_refresh_seconds": 99}, "F2", tmp_path / "F2_20270104T100000.json")
+    cli.report(None)
+    text = page.read_text(encoding="utf-8")
+    assert "| Gold refresh | 3 s |" in text and "| Seconds to pause | not measured |" not in text

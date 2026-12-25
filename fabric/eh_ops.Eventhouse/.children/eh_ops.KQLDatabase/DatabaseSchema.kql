@@ -14,12 +14,13 @@
 // The two functions are exact opposites, so every raw message lands in one table or the other.
 // An event_id may be any plain value. Asking for gettype() == "string" would reject every UUID: Kusto calls it a guid.
 // A time far outside the present is a broken clock. Accepting it would stretch gold.dim_date over centuries.
+// The limit counts from the arrival, not from now(): the two queries run at slightly different moments.
 .create-or-alter function with (folder = "ingest", docstring = "Messages that can be used") ParseAppEvents() {
     AppEventsRaw
     | extend event_id = iff(gettype(payload.event_id) in ("array", "dictionary"), "", trim(@"\s+", tostring(payload.event_id))),
              event_time = todatetime(payload.event_time)
     | where isnotempty(event_id) and isnotnull(event_time)
-    | where event_time between (datetime(2020-01-01) .. (now() + 1d))
+    | where event_time >= datetime(2020-01-01) and event_time <= coalesce(ingestion_time(), now()) + 1d
     | project event_id, event_type = tostring(payload.event_type), event_time,
               order_id = tostring(payload.order_id), store_id = tostring(payload.store_id),
               city = tostring(payload.city), provider = tostring(payload.provider),
@@ -31,7 +32,7 @@
     | extend no_id = gettype(payload.event_id) in ("array", "dictionary") or isempty(trim(@"\s+", tostring(payload.event_id))),
              event_time = todatetime(payload.event_time)
     | extend no_time = isnull(event_time),
-             odd_time = isnotnull(event_time) and event_time !between (datetime(2020-01-01) .. (now() + 1d))
+             odd_time = isnotnull(event_time) and (event_time < datetime(2020-01-01) or event_time > coalesce(ingestion_time(), now()) + 1d)
     | where no_id or no_time or odd_time
     | project payload, reason = case(no_id and no_time, "missing event_id and event_time", no_id, "missing event_id", no_time, "missing event_time", "implausible event_time"),
               ingested_at = ingestion_time()
@@ -162,8 +163,10 @@
     let until = coalesce(at, now());
     let quiet_from = until - silence;
     let orders = AppEventsUnique | where event_type == "order_placed" and isnotempty(store_id) and event_time between ((until - remember - 1h) .. until);
-    // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that.
-    let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0;
+    // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that. After an outage every
+    // store looks silent until it sells again, so the feed must have been up for the whole silence: each 5 minutes, and the 5 before.
+    let slots_with_orders = toscalar(orders | where event_time > quiet_from - 5m | summarize by slot = bin(until - event_time, 5m) | count);
+    let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0 and slots_with_orders >= silence / 5m + 1;
     let last_orders = orders
         | summarize arg_max(event_time, city) by store_id
         | where event_time >= until - remember

@@ -90,7 +90,8 @@ A deployment or Git update by a service principal works only if **every** item i
 | What reaches prod | What test contains, including a manual edit made there | What the commit contains |
 | SHA-256 GitHub repos | Blocked by Fabric Git Integration | Supported (deploys from checkout) |
 | Values per stage | `vl_ops` + rules in the portal | `vl_ops` + `deploy/parameter.yml` in Git |
-| Rollback | Deploy an older state forward again | Publish the previous commit |
+| Rollback | Deploy an older state forward again | Check out the previous commit and run `opsdeploy release`; the workflow accepts only the newest commit of `main` |
+| Items deleted in Git | Stay in the next stage | Stay; `release` lists them |
 | Comparing stages | Built in, visual | `git diff` between commits |
 | Skills | Portal | Python, CI |
 | Approval | GitHub environment, or whoever may deploy | GitHub environment |

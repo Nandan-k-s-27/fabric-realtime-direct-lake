@@ -48,7 +48,7 @@ The rule sends one message when the breach starts. It fires again only after the
 
 ### Silent store
 
-`SilentStores()` lists them. A store stays listed until it sells again, or for 4 hours; after that it counts as closed. If every store is silent, the pipeline alert fires instead: `StoreStatus()` stays quiet when no store at all sends orders.
+`SilentStores()` lists them. A store stays listed until it sells again, or for 4 hours; after that it counts as closed. If every store is silent, the pipeline alert fires instead: `StoreStatus()` stays quiet when no store at all sends orders, and for 15 minutes after orders return.
 
 ### The live pipeline
 
@@ -87,7 +87,7 @@ Start the trial only when the local tests pass. It lasts 60 days, and it may be 
 2. **Azure.** Deploy [`deploy/azure.bicep`](../deploy/azure.bicep). Pass `budgetStart` (e.g. `2027-01-01`) and `budgetEmail` when setting `capacityName`. The shortcut's identity may be a service principal or the workspace identity.
 3. **ADLS connection.** In Fabric, *Manage connections*: create an ADLS Gen2 connection with that identity. Note its id.
 4. **History.** `opsgen history --days 90`, then `opsgen upload --account <name>`. Keep `out/history/manifest.json`: it holds the right answers.
-5. **Your values.** Record per-stage values in `fabric/vl_ops.VariableLibrary/valueSets/{dev,test,prod}.json` (non-secrets only). In `fabric/lh_core.Lakehouse/shortcuts.metadata.json`, replace `REPLACE-ACCOUNT` and the connection id `11111111-…`. Replace the recipient `ops-alerts@example.com` in `ReflexEntities.json`. If using `opsdeploy release`, mirror the same values in `deploy/parameter.yml`. Commit.
+5. **Your values.** Record per-stage values in `fabric/vl_ops.VariableLibrary/valueSets/{dev,test,prod}.json` (non-secrets only). With `opsdeploy release` (this repository): put the storage account, connection id and alert recipient of each stage into the `replace_value` entries of `deploy/parameter.yml`, and leave the placeholders in the item files, because the rules search for them. With the deployment pipeline: replace `REPLACE-ACCOUNT` and `11111111-…` in `fabric/lh_core.Lakehouse/shortcuts.metadata.json`, and `ops-alerts@example.com` in `ReflexEntities.json`. Commit.
 6. **Git** (SHA-1 only; otherwise run `opsdeploy release --stage dev`). Connect `ops-dev` to the repository, branch `main`, folder `fabric`. Update from Git.
 7. **Model parameters.** Put dev's workspace id, lakehouse id and Eventhouse query URI into `expressions.tmdl` and commit. They are not secrets.
 8. **Live events.** Open the custom endpoint of `es_app_events`, tab Kafka, and set:
@@ -100,7 +100,7 @@ Start the trial only when the local tests pass. It lasts 60 days, and it may be 
 9. **Gold.** Wait until `bronze.app_events` shows rows, then `opsdeploy check --stage dev --manifest out/history/manifest.json`.
 10. **Schedules.** Lake view refresh once a day on `lh_core`, `nb_checks` one hour later.
 11. **Viewers.** Add rows to `gold.city_access`, add the people to the role *City Manager*, and check with "view as".
-12. **Alerts.** The three rules arrive switched off. Open `act_operations` and start them.
+12. **Alerts.** The three rules arrive switched off. With `opsdeploy release`, set the `shouldRun` entry of the stage to `true` in `deploy/parameter.yml`, commit and release: a rule started only in the portal is switched off again by the next release. With the deployment pipeline, open `act_operations` and start them.
 13. **Promotion.** With `fabric-cicd` (this repository, SHA-256): `opsdeploy release --stage test`, then `opsdeploy check --stage test`, and the same for `prod`. `release` stops when the checkout has uncommitted changes or `deploy/parameter.yml` still has placeholders for that stage. With the deployment pipeline (SHA-1 only): `opsdeploy create-pipeline`, `opsdeploy promote --to test --skip-checks`, add the [rules](promotion.md#variable-library-vl_ops-and-rules-per-stage), then promote again with checks.
 
 Read `git diff` before each commit from the portal. Git integration exports whole item definitions.

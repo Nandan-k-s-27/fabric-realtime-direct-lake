@@ -149,6 +149,11 @@ def test_null_and_unnormalized_order_ids_do_not_collapse_or_duplicate(built):
                    promised_minutes, delivered_ts, file_date
             FROM _sample_order
             UNION ALL
+            SELECT order_id, customer_id,
+                   store_id, '9999-01-01T00:00:00.000Z' AS order_ts, provider, discount, amount, refund_amount, status,
+                   promised_minutes, delivered_ts, file_date
+            FROM _sample_order
+            UNION ALL
             SELECT CONCAT('9', order_id) AS order_id, customer_id,
                    store_id, '9999-01-01T00:00:00.000Z' AS order_ts, provider, discount, amount, refund_amount, status,
                    promised_minutes, delivered_ts, file_date

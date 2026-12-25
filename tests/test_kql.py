@@ -220,6 +220,27 @@ def test_a_silent_store_stays_in_breach_until_it_sells_again(new_database):
     assert silent(245) == []
 
 
+@pytest.mark.kusto
+def test_an_outage_of_the_feed_does_not_make_every_store_silent(new_database):
+    kusto = new_database("outage")
+
+    def sell(store, first, last):
+        event = {"event_type": "order_placed", "store_id": store, "city": "Pune"}
+        times = [START + n * MINUTE for n in range(first, last)]
+        kusto.ingest(
+            json.dumps(event | {"event_id": f"{store}-{t}", "event_time": t.isoformat()}).encode() for t in times
+        )
+
+    def silent(minute):
+        return [r["store_id"] for r in kusto.query(f"SilentStores(datetime({(START + minute * MINUTE).isoformat()}))")]
+
+    sell("S001", 0, 60)
+    sell("S002", 0, 60)
+    sell("S002", 180, 220)  # two hours later only one store is back
+    assert silent(181) == [] and silent(190) == []
+    assert silent(200) == ["S001"]  # the feed has been up for longer than the allowed silence
+
+
 @on_calm
 @pytest.mark.kusto
 def test_dashboard_queries_run(calm):

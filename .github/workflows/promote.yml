@@ -42,6 +42,14 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
+      - name: Stop if main has moved on
+        # Re-running the CI of an old commit would otherwise put it over a newer one. `sync` checks this itself.
+        if: env.MODE == 'release'
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [ "$head" = "$COMMIT" ] || { echo "main is at $head, not at the tested commit $COMMIT"; exit 1; }
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Update ops-dev and test it
         run: |
           case "$MODE" in
