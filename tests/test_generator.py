@@ -347,3 +347,23 @@ def test_kusto_client_retries_transient_503():
         client._http = httpx.Client(base_url="http://kusto.test", transport=httpx.MockTransport(handler))
         assert client.query("print ok = 1") == [{"ok": 1}]
     assert calls == 2
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ({"json": {"error": {"message": "Request is invalid", "@message": "SEM0100: no column 'x'"}}}, "SEM0100"),
+        ({"text": "gateway says no"}, "gateway says no"),
+        ({"json": ["unexpected"]}, "unexpected"),
+    ],
+)
+def test_kusto_errors_name_the_reason(body, reason):
+    import httpx
+
+    from local.kusto import Kusto, KustoError
+
+    with Kusto("http://kusto.test", "ops") as client:
+        transport = httpx.MockTransport(lambda _: httpx.Response(400, **body))
+        client._http = httpx.Client(base_url="http://kusto.test", transport=transport)
+        with pytest.raises(KustoError, match=reason):
+            client.query("T | where x")

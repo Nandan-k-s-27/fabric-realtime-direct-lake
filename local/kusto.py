@@ -43,7 +43,9 @@ class Kusto:
         body = {"db": database or self.database, "csl": text}
         answer = None
         for attempt in range(self._retries):
-            headers = {"Authorization": f"Bearer {self._token()}"} if self._token else {}
+            headers = {"Accept": "application/json"}  # the plain-text errors leave out the reason
+            if self._token:
+                headers["Authorization"] = f"Bearer {self._token()}"
             try:
                 answer = self._http.post(path, json=body, headers=headers)
             except httpx.TransportError as exc:
@@ -57,7 +59,7 @@ class Kusto:
             break
         assert answer is not None
         if answer.status_code != 200:
-            raise KustoError(f"{answer.status_code}: {answer.text[:600]}\n--- in\n{text[:400]}")
+            raise KustoError(f"{answer.status_code}: {_reason(answer)}\n--- in\n{text[:400]}")
         table = answer.json()["Tables"][0]
         names = [c["ColumnName"] for c in table["Columns"]]
         return [dict(zip(names, row, strict=True)) for row in table["Rows"]]
@@ -102,6 +104,14 @@ class Kusto:
             chunk.append(item)
             size += len(item) + 1
         flush_chunk()
+
+
+def _reason(answer: httpx.Response) -> str:
+    try:
+        error = answer.json()["error"]
+        return str(error.get("@message") or error["message"])[:1000]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return answer.text[:600]
 
 
 def commands(script: str) -> list[str]:
