@@ -7,6 +7,17 @@ from local.kusto import Kusto, KustoError, schema_script
 KUSTO_URL = f"http://127.0.0.1:{os.environ.get('KUSTO_PORT', '18080')}"
 
 
+def pytest_terminal_summary(terminalreporter):
+    """In GitHub Actions, shows each failure on the pull request, so that nobody has to search the log."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    for report in (terminalreporter.stats.get("failed", []) + terminalreporter.stats.get("error", []))[:10]:
+        crash = getattr(report.longrepr, "reprcrash", None)
+        text = (crash.message if crash else str(report.longrepr))[:1500]
+        text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        terminalreporter.write_line(f"::error title={report.nodeid.replace('::', ' > ')}::{text}")
+
+
 def unavailable(what: str):
     """Skips on a laptop. In CI a missing service must fail, or the job would pass without testing anything."""
     if os.environ.get("CI"):
