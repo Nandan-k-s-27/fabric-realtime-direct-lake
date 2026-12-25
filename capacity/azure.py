@@ -71,20 +71,27 @@ class Capacity:
             self._sleep(5)
         return round(time.monotonic() - start, 1)
 
+    def _settled(self, minutes: float = 10) -> dict:
+        """Waits while Azure is Resuming, Scaling and so on: it refuses a new action until that is done."""
+        start = time.monotonic()
+        while (now := self.status())["state"].endswith("ing") and time.monotonic() - start < minutes * 60:
+            self._sleep(5)
+        return now
+
     def pause(self) -> float:
-        now = self.status()
+        now = self._settled()
         if now["state"] != "Paused":
             self._call("POST", "/suspend")
         return self._wait(now | {"state": "Paused"})
 
     def resume(self) -> float:
-        now = self.status()
+        now = self._settled()
         if now["state"] != "Active":
             self._call("POST", "/resume")
         return self._wait(now | {"state": "Active"})
 
     def scale(self, sku: str) -> float:
-        now = self.status()
+        now = self._settled()
         if now["sku"] != sku:
             self._call("PATCH", body={"sku": {"name": sku, "tier": "Fabric"}})
         # Scaling a paused capacity leaves it paused; only wait for Active when it was not paused.

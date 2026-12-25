@@ -118,11 +118,14 @@ if expected:
     known = json.loads(expected)
     for name, expression in QUERIES.items():
         answer = ask(expression)
-        if pd.isna(answer):
-            problems.append(f"DAX {name}: expected {known[name]}, found blank")
+        # The model shows blank where the manifest has null (a rate over nothing) or 0 (no orders).
+        wanted = None if known[name] is None else Decimal(str(known[name]))
+        if pd.isna(answer) or wanted is None:
+            if wanted or not pd.isna(answer):
+                problems.append(f"DAX {name}: expected {known[name]}, found {answer}")
             continue
         # Rates are rounded to 4 or 6 decimals in the manifest.
-        if abs(Decimal(str(answer)) - Decimal(str(known[name]))) > Decimal("0.001"):
+        if abs(Decimal(str(answer)) - wanted) > Decimal("0.001"):
             problems.append(f"DAX {name}: expected {known[name]}, found {answer}")
     rows = fabric.evaluate_dax(MODEL, """
         EVALUATE SUMMARIZECOLUMNS(Store[City], 'Date'[Month], "net", [Net Revenue])""")

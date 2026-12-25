@@ -2,9 +2,12 @@
 
 import argparse
 import json
+import math
 import os
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+
+from confluent_kafka import KafkaException
 
 from generator import sinks
 from generator.batch import batch_truth, write_files
@@ -30,6 +33,8 @@ def history(args) -> dict:
         raise ValueError(f"--days must be positive, got {args.days}")
     if args.customers < 0:
         raise ValueError(f"--customers must be non-negative, got {args.customers}")
+    if not 0 <= args.defects <= 1:
+        raise ValueError(f"--defects must be in [0, 1], got {args.defects}")
     world = World(args.seed, args.customers)
     first = args.first_day or business_date(datetime.now(UTC)) - timedelta(days=args.days)
     orders = simulate_history(world, first, args.days)
@@ -57,10 +62,12 @@ def history(args) -> dict:
 
 def live(args) -> dict:
     """Streams events in real time, optionally with a payment spike and a silent store."""
-    if args.minutes <= 0:
-        raise ValueError(f"--minutes must be positive, got {args.minutes}")
-    if args.rate <= 0:
-        raise ValueError(f"--rate must be positive, got {args.rate}")
+    for name in ("minutes", "rate"):
+        value = getattr(args, name)
+        if not (math.isfinite(value) and value > 0):
+            raise ValueError(f"--{name} must be a positive number, got {value}")
+    if args.customers < 1:
+        raise ValueError(f"--customers must be at least 1 to send orders, got {args.customers}")
     world = World(args.seed, args.customers)
     faults = _faults(args)
     start = datetime.now(UTC)
@@ -72,8 +79,8 @@ def live(args) -> dict:
         city, _, provider = args.spike.partition("/")
         if city not in CITIES or provider not in PROVIDERS:
             raise ValueError(f"--spike takes CITY/PROVIDER from {list(CITIES)} and {list(PROVIDERS)}")
-        if args.spike_minutes <= 0:
-            raise ValueError(f"--spike-minutes must be positive, got {args.spike_minutes}")
+        if not (math.isfinite(args.spike_minutes) and args.spike_minutes > 0):
+            raise ValueError(f"--spike-minutes must be a positive number, got {args.spike_minutes}")
         begin = start + timedelta(minutes=args.fault_after)
         spike = Spike(city, provider, begin, begin + timedelta(minutes=args.spike_minutes))
     if args.silent_store:
@@ -161,8 +168,8 @@ def main() -> None:
     args = p.parse_args()
     try:
         print(json.dumps(args.run(args), indent=2))
-    except (ValueError, RuntimeError) as exc:
-        raise SystemExit(str(exc)) from exc
+    except (ValueError, RuntimeError, OSError, KafkaException) as exc:
+        raise SystemExit(f"opsgen: {exc}") from exc
 
 
 if __name__ == "__main__":

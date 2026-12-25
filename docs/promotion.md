@@ -3,12 +3,21 @@
 ```mermaid
 flowchart LR
   B["feature branch"] -->|"pull request<br/>CI and a review"| M["main"]
-  M -->|"Git update"| D["ops-dev"]
-  D -->|"deployment pipeline"| T["ops-test"]
-  T -->|"approval, then<br/>deployment pipeline"| P["ops-prod"]
+  M -->|"release + tests"| D["ops-dev"]
+  D -->|"release + tests"| T["ops-test"]
+  T -->|"approval, then<br/>release + tests"| P["ops-prod"]
 ```
 
 `.github/workflows/promote.yml` runs this after every merge. Each stage must pass its tests before the next one starts, and prod receives what was tested, not what is in dev by then.
+
+The repository variable `FABRIC_DEPLOY_MODE` selects how:
+
+| Value | Each stage runs | Needs |
+|---|---|---|
+| `release` (default) | `opsdeploy release --stage <stage>`, then `opsdeploy check --stage <stage>`: the tested commit, published with `fabric-cicd` | Values per stage in `deploy/parameter.yml` |
+| `pipeline` | The steps in the table below, with Fabric's Git integration and deployment pipeline | A SHA-1 repository and rules in the portal |
+
+**This repository is SHA-256, so only `release` works here.** The rest of this page describes `pipeline` unless it says otherwise.
 
 | Step | Command | Fails when |
 |---|---|---|
@@ -71,18 +80,19 @@ A deployment or Git update by a service principal works only if **every** item i
 | Release owner | Admin | Admin | Admin |
 | Business users | none | Viewer | Viewer, through the app |
 
-## The alternative: fabric-cicd
+## fabric-cicd
 
 `opsdeploy release --stage <dev|test|prod>` publishes a checkout straight to a workspace with [`fabric-cicd`](https://microsoft.github.io/fabric-cicd/) and [`deploy/parameter.yml`](../deploy/parameter.yml). On a fresh workspace where `eh_ops` does not yet exist, `opsdeploy release` automatically runs a two-pass bootstrap (items first without shortcuts, then shortcuts) to avoid `fabric-cicd` 1.6.0 publishing Lakehouse shortcuts before `KQLDatabase` exists.
 
-| | Deployment pipeline (used here) | fabric-cicd |
+| | Deployment pipeline | fabric-cicd (default here) |
 |---|---|---|
-| Source of truth for prod | The test workspace | A Git tag |
-| What reaches prod | What test contains, including a manual edit made there | What the tag contains |
+| Source of truth for prod | The test workspace | A Git commit |
+| What reaches prod | What test contains, including a manual edit made there | What the commit contains |
 | SHA-256 GitHub repos | Blocked by Fabric Git Integration | Supported (deploys from checkout) |
 | Values per stage | `vl_ops` + rules in the portal | `vl_ops` + `deploy/parameter.yml` in Git |
-| Rollback | Deploy an older state forward again | Publish the previous tag |
-| Comparing stages | Built in, visual | `git diff` between tags |
+| Rollback | Deploy an older state forward again | Check out the previous commit and run `opsdeploy release`; the workflow accepts only the newest commit of `main` |
+| Items deleted in Git | Stay in the next stage | Stay; `release` lists them |
+| Comparing stages | Built in, visual | `git diff` between commits |
 | Skills | Portal | Python, CI |
 | Approval | GitHub environment, or whoever may deploy | GitHub environment |
 

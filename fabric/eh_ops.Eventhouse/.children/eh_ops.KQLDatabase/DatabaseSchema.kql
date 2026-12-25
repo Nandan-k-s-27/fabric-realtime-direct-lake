@@ -12,11 +12,15 @@
 .create-merge table AppEventsRejected (payload: dynamic, reason: string, ingested_at: datetime) with (docstring = "Messages without a usable event_id or event_time")
 
 // The two functions are exact opposites, so every raw message lands in one table or the other.
+// An event_id may be any plain value. Asking for gettype() == "string" would reject every UUID: Kusto calls it a guid.
+// A time far outside the present is a broken clock. Accepting it would stretch gold.dim_date over centuries.
+// The limit counts from the arrival, not from now(): the two queries run at slightly different moments.
 .create-or-alter function with (folder = "ingest", docstring = "Messages that can be used") ParseAppEvents() {
     AppEventsRaw
-    | extend event_id = iff(gettype(payload.event_id) == "string", trim(@"\s+", tostring(payload.event_id)), ""),
+    | extend event_id = iff(gettype(payload.event_id) in ("array", "dictionary"), "", trim(@"\s+", tostring(payload.event_id))),
              event_time = todatetime(payload.event_time)
     | where isnotempty(event_id) and isnotnull(event_time)
+    | where event_time >= datetime(2020-01-01) and event_time <= coalesce(ingestion_time(), now()) + 1d
     | project event_id, event_type = tostring(payload.event_type), event_time,
               order_id = tostring(payload.order_id), store_id = tostring(payload.store_id),
               city = tostring(payload.city), provider = tostring(payload.provider),
@@ -25,10 +29,12 @@
 
 .create-or-alter function with (folder = "ingest", docstring = "Messages that cannot, and why") RejectAppEvents() {
     AppEventsRaw
-    | extend no_id = gettype(payload.event_id) != "string" or isempty(trim(@"\s+", tostring(payload.event_id))),
-             no_time = isnull(todatetime(payload.event_time))
-    | where no_id or no_time
-    | project payload, reason = case(no_id and no_time, "missing event_id and event_time", no_id, "missing event_id", "missing event_time"),
+    | extend no_id = gettype(payload.event_id) in ("array", "dictionary") or isempty(trim(@"\s+", tostring(payload.event_id))),
+             event_time = todatetime(payload.event_time)
+    | extend no_time = isnull(event_time),
+             odd_time = isnotnull(event_time) and (event_time < datetime(2020-01-01) or event_time > coalesce(ingestion_time(), now()) + 1d)
+    | where no_id or no_time or odd_time
+    | project payload, reason = case(no_id and no_time, "missing event_id and event_time", no_id, "missing event_id", no_time, "missing event_time", "implausible event_time"),
               ingested_at = ingestion_time()
 }
 
@@ -151,15 +157,25 @@
 
 // A store is silent when it normally sells and suddenly does not. Quiet stores never qualify: below
 // 7 expected orders, 15 minutes without one is not surprising. Healthy stores are included, for the
-// same reason as above.
-.create-or-alter function with (folder = "operations", docstring = "One row per store with recent trade") StoreStatus(at: datetime = datetime(null), silence: timespan = 15m, min_expected: real = 7.0) {
+// same reason as above. The expectation comes from the hour before the last order, not from the hour before
+// now: otherwise it shrinks while the store is silent, and the alert ends although nothing was repaired.
+.create-or-alter function with (folder = "operations", docstring = "One row per store with recent trade") StoreStatus(at: datetime = datetime(null), silence: timespan = 15m, min_expected: real = 7.0, remember: timespan = 4h) {
     let until = coalesce(at, now());
     let quiet_from = until - silence;
-    let orders = AppEventsUnique | where event_type == "order_placed" and isnotempty(store_id) and event_time between ((quiet_from - 1h) .. until);
-    // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that.
-    let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0;
+    let orders = AppEventsUnique | where event_type == "order_placed" and isnotempty(store_id) and event_time between ((until - remember - 1h) .. until);
+    // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that. After an outage every
+    // store looks silent until it sells again, so the feed must have been up for the whole silence: each 5 minutes, and the 5 before.
+    let slots_with_orders = toscalar(orders | where event_time > quiet_from - 5m | summarize by slot = bin(until - event_time, 5m) | count);
+    let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0 and slots_with_orders >= silence / 5m + 1;
+    let last_orders = orders
+        | summarize arg_max(event_time, city) by store_id
+        | where event_time >= until - remember
+        | project store_id, city, last_order = event_time;
     orders
-    | summarize last_order = max(event_time), before = countif(event_time <= quiet_from) by store_id, city
+    | project store_id, event_time
+    | join kind=inner last_orders on store_id
+    | where event_time > last_order - 1h
+    | summarize before = count() by store_id, city, last_order
     | extend expected = before * (silence / 1h)
     | extend is_breach = toint(feed_alive and last_order <= quiet_from and expected >= min_expected)
     | project measured_at = until, store_id, city, last_order, minutes_silent = max_of((until - last_order) / 1m, 0.0), expected, is_breach
@@ -176,8 +192,9 @@
     let newest = toscalar(AppEvents | where event_time between ((until - 1d) .. until) | summarize max(event_time));
     let good = toscalar(AppEvents | where ingested_at between ((until - 10m) .. until) | count);
     let bad = toscalar(AppEventsRejected | where ingested_at between ((until - 10m) .. until) | count);
+    // max_of() skips nulls, so "no event at all" needs its own branch or it would read as 0 minutes: healthy.
     union
-        (print signal = "minutes since newest event", value = coalesce(max_of(round((until - newest) / 1m, 2), 0.0), 1440.0), limit = 2.0),
+        (print signal = "minutes since newest event", value = iff(isnull(newest), 1440.0, max_of(round((until - newest) / 1m, 2), 0.0)), limit = 2.0),
         (print signal = "rejected share, 10 minutes", value = iff(good + bad == 0, 0.0, round(todouble(bad) / (good + bad), 4)), limit = 0.01)
     | extend is_breach = toint(iff(signal == "rejected share, 10 minutes", (good + bad) >= min_messages and value > limit, value > limit))
 }

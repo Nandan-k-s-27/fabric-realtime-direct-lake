@@ -1,11 +1,21 @@
 import os
 
-import httpx
 import pytest
 
-from local.kusto import Kusto, schema_script
+from local.kusto import Kusto, KustoError, schema_script
 
 KUSTO_URL = f"http://127.0.0.1:{os.environ.get('KUSTO_PORT', '18080')}"
+
+
+def pytest_terminal_summary(terminalreporter):
+    """In GitHub Actions, shows each failure on the pull request, so that nobody has to search the log."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    for report in (terminalreporter.stats.get("failed", []) + terminalreporter.stats.get("error", []))[:10]:
+        crash = getattr(report.longrepr, "reprcrash", None)
+        text = (crash.message if crash else str(report.longrepr))[:1500]
+        text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        terminalreporter.write_line(f"::error title={report.nodeid.replace('::', ' > ')}::{text}")
 
 
 def unavailable(what: str):
@@ -15,13 +25,12 @@ def unavailable(what: str):
     pytest.skip(what)
 
 
-@pytest.fixture(scope="session")
-def new_database():
-    """Creates a database with the schema from kql/ and drops all of them at the end."""
+def _databases():
+    """Creates databases with the schema from kql/. Views cost the emulator memory, so each is dropped after use."""
     admin = Kusto(KUSTO_URL)
     try:
         admin.command(".show version", "NetDefaultDB")
-    except httpx.TransportError:
+    except KustoError:
         unavailable("the Kusto emulator is not running: docker compose up -d --wait kusto")
     made = []
 
@@ -35,3 +44,13 @@ def new_database():
     yield make
     for name in made:
         admin.command(f".drop database {name} ifexists", "NetDefaultDB")
+
+
+@pytest.fixture
+def new_database():
+    yield from _databases()
+
+
+@pytest.fixture(scope="module")
+def shared_database():
+    yield from _databases()

@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import re
+import subprocess
 from pathlib import Path
 
 import httpx
@@ -12,17 +14,63 @@ ROOT = Path(__file__).parents[1]
 PIPELINE = "ops-pipeline"
 STAGES = {"dev": "ops-dev", "test": "ops-test", "prod": "ops-prod"}
 PREVIOUS = {"test": "dev", "prod": "test"}
+# Values that ship with the repository and mean "not configured yet".
+PLACEHOLDER = re.compile(r"REPLACE-ACCOUNT|11111111-1111-1111-1111-111111111111|ops-alerts@example\.com|replace-me\.")
+
+
+def _refuse_placeholders(texts: dict[str, str]) -> None:
+    """A deployment with placeholders succeeds, and then alerts nobody and reads no files."""
+    found = [f"{name}: {', '.join(sorted(set(PLACEHOLDER.findall(text))))}" for name, text in texts.items()]
+    if found := [f for f in found if not f.endswith(": ")]:
+        raise FabricError("replace the placeholders first (docs/runbook.md, step 5): " + "; ".join(found))
+
+
+def _refuse_rules_without_a_match(rules: list[dict]) -> None:
+    """fabric-cicd skips a rule that finds nothing. The stage would then get the values of the item file: dev's."""
+    missing = [
+        f"{rule['find_value']} in fabric/{rule['file_path']}"
+        for rule in rules
+        if rule.get("file_path") and not rule.get("is_regex")
+        if rule["find_value"] not in (ROOT / "fabric" / rule["file_path"]).read_text(encoding="utf-8")
+    ]
+    if missing:
+        raise FabricError("deploy/parameter.yml looks for text that is gone; put it back: " + "; ".join(missing))
+
+
+def _refuse_uncommitted_changes() -> str:
+    """The commit about to be published. Without this check nobody could say later what a stage contains."""
+
+    def git(*command: str) -> str:
+        try:
+            done = subprocess.run(["git", *command], cwd=ROOT, capture_output=True, text=True, check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise FabricError(f"git {command[0]} failed: {getattr(error, 'stderr', None) or error}") from error
+        return done.stdout.strip()
+
+    if changed := git("status", "--porcelain", "--", "fabric", "deploy/parameter.yml"):
+        raise FabricError(f"commit or undo these changes first, or pass --allow-dirty:\n{changed}")
+    return git("rev-parse", "HEAD")
 
 
 def create_pipeline(fabric: Fabric, args) -> None:
-    """Creates the deployment pipeline and assigns the three existing workspaces. Run once."""
-    stages = [{"displayName": s, "isPublic": s == "prod"} for s in STAGES]
-    pipeline = fabric.call("POST", "deploymentPipelines", {"displayName": PIPELINE, "stages": stages}).json()
-    for stage in pipeline["stages"]:
-        workspace = fabric.workspace(STAGES[stage["displayName"]])
-        path = f"deploymentPipelines/{pipeline['id']}/stages/{stage['id']}/assignWorkspace"
+    """Creates the deployment pipeline and assigns the three existing workspaces. Safe to repeat after a failure."""
+    workspaces = {stage: fabric.workspace(name) for stage, name in STAGES.items()}  # all must exist before we start
+    existing = [p["id"] for p in fabric.pages("deploymentPipelines") if p["displayName"] == PIPELINE]
+    if existing:
+        pipeline = existing[0]
+    else:
+        stages = [{"displayName": s, "isPublic": s == "prod"} for s in STAGES]
+        pipeline = fabric.call("POST", "deploymentPipelines", {"displayName": PIPELINE, "stages": stages}).json()["id"]
+    found = fabric.pages(f"deploymentPipelines/{pipeline}/stages")
+    if unknown := {s["displayName"] for s in found} ^ set(STAGES):
+        raise FabricError(f"the stages of {PIPELINE} must be {list(STAGES)}; missing or unknown: {sorted(unknown)}")
+    for stage in found:
+        workspace = workspaces[stage["displayName"]]
+        if stage.get("workspaceId") == workspace:
+            continue
+        path = f"deploymentPipelines/{pipeline}/stages/{stage['id']}/assignWorkspace"
         fabric.call("POST", path, {"workspaceId": workspace})
-    print(f"created {PIPELINE}; add the deployment rules listed in docs/promotion.md before the second deployment")
+    print(f"{PIPELINE} is ready; add the deployment rules listed in docs/promotion.md before the second deployment")
 
 
 def sync(fabric: Fabric, args) -> None:
@@ -58,6 +106,8 @@ def promote(fabric: Fabric, args) -> None:
     pipelines = fabric.pages("deploymentPipelines")
     pipeline = fabric._id(pipelines, PIPELINE, "deployment pipeline")
     stages = {s["displayName"]: s["id"] for s in fabric.pages(f"deploymentPipelines/{pipeline}/stages")}
+    if missing := {args.to, PREVIOUS[args.to]} - set(stages):
+        raise FabricError(f"{PIPELINE} has no stage called {sorted(missing)}, found {sorted(stages)}")
     body = {"sourceStageId": stages[PREVIOUS[args.to]], "targetStageId": stages[args.to], "note": args.note[:1024]}
     fabric.operation(f"deploymentPipelines/{pipeline}/deploy", body)
     target_workspace = fabric.workspace(STAGES[args.to])
@@ -116,17 +166,37 @@ def _has_kql_database(fabric: Fabric, workspace: str, name: str = "eh_ops") -> b
     return any(item["displayName"] == name for item in items)
 
 
+def _not_in_git(fabric: Fabric, workspace: str) -> list[str]:
+    """Items that a stage still has although Git does not. Deleting one can delete data, so a person decides."""
+    known = set()
+    for path in (ROOT / "fabric").rglob(".platform"):
+        item = json.loads(path.read_text(encoding="utf-8"))["metadata"]
+        known.add((item["type"], item["displayName"]))
+    live = {(i["type"], i["displayName"]) for i in fabric.pages(f"workspaces/{workspace}/items")}
+    # Fabric creates the SQL endpoint of a lakehouse itself.
+    return sorted(f"{name}.{kind}" for kind, name in live - known if kind != "SQLEndpoint")
+
+
 def release(fabric: Fabric, args) -> None:
     """The alternative to `promote`: publishes this checkout with fabric-cicd. See docs/promotion.md."""
+    import yaml
     from azure.identity import DefaultAzureCredential
     from fabric_cicd import FabricWorkspace
+
+    parameters = ROOT / "deploy" / "parameter.yml"
+    commit = "uncommitted changes" if args.allow_dirty else _refuse_uncommitted_changes()
+    rules = yaml.safe_load(parameters.read_text(encoding="utf-8"))["find_replace"]
+    _refuse_placeholders(
+        {f"deploy/parameter.yml, {args.stage}": "\n".join(r["replace_value"][args.stage] for r in rules)}
+    )
+    _refuse_rules_without_a_match(rules)
 
     workspace = fabric.workspace(STAGES[args.stage])
     target = FabricWorkspace(
         workspace_id=workspace,
         environment=args.stage,
         repository_directory=str(ROOT / "fabric"),
-        parameter_file_path=str(ROOT / "deploy" / "parameter.yml"),
+        parameter_file_path=str(parameters),
         token_credential=DefaultAzureCredential(),
     )
     # In fabric-cicd 1.6.0, Lakehouse shortcuts publish before Eventhouse/KQLDatabase exist.
@@ -134,6 +204,9 @@ def release(fabric: Fabric, args) -> None:
     if not _has_kql_database(fabric, workspace):
         _publish_items(target, publish_shortcuts=False)
     _publish_items(target, publish_shortcuts=True)
+    print(f"{STAGES[args.stage]} is at {commit}")
+    if extra := _not_in_git(fabric, workspace):
+        print(f"WARNING: not in Git, but still in {STAGES[args.stage]}: {', '.join(extra)}. Delete them by hand")
 
 
 def main() -> None:
@@ -160,6 +233,7 @@ def main() -> None:
 
     r = sub.add_parser("release", help=release.__doc__)
     r.add_argument("--stage", choices=list(STAGES), required=True)
+    r.add_argument("--allow-dirty", action="store_true", help="publish even with uncommitted changes")
     r.set_defaults(run=release)
 
     args = p.parse_args()

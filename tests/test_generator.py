@@ -119,6 +119,16 @@ def test_history_contains_the_effect_the_report_should_find(world):
     assert truth["repeat_rate_30d_after_on_time"] - truth["repeat_rate_30d_after_late"] > 0.10
 
 
+def test_a_rate_over_nothing_is_unknown_not_zero(world):
+    """In under 30 days no customer can be judged. A 0 would claim that nobody came back."""
+    first = date(2026, 9, 1)
+    short = batch_truth(simulate_history(world, first, 10), world, first + timedelta(days=9))
+    assert short["repeat_rate_30d"] is None and short["repeat_rate_30d_after_late"] is None
+    assert short["average_order_value"] > 0
+    empty = batch_truth([], world, first)
+    assert (empty["net_revenue"], empty["average_order_value"], empty["late_delivery_share"]) == ("0", None, None)
+
+
 def test_files_are_flat_dated_and_complete(world, tmp_path):
     first, days = date(2026, 9, 28), 6
     orders = simulate_history(world, first, days)
@@ -256,6 +266,15 @@ def test_cli_validation_and_empty_history(tmp_path, monkeypatch):
         cli.live(SimpleNamespace(**(live_base | {"minutes": 0})))
     with pytest.raises(ValueError, match="--rate"):
         cli.live(SimpleNamespace(**(live_base | {"rate": -1})))
+    with pytest.raises(ValueError, match="--minutes"):
+        cli.live(SimpleNamespace(**(live_base | {"minutes": float("nan")})))
+    with pytest.raises(ValueError, match="--customers"):
+        cli.live(SimpleNamespace(**(live_base | {"customers": 0})))
+    with pytest.raises(ValueError, match="--defects"):
+        cli.history(SimpleNamespace(**(vars(args) | {"defects": 1.5, "out": str(tmp_path / "unused")})))
+    monkeypatch.setattr("sys.argv", ["opsgen", "replay", "--file", str(tmp_path / "missing.jsonl")])
+    with pytest.raises(SystemExit, match="opsgen: .*missing.jsonl"):
+        cli.main()
     with pytest.raises(ValueError, match="--fault-after"):
         cli.live(SimpleNamespace(**(live_base | {"spike": "Bengaluru/upi_fast", "fault_after": 5})))
     with pytest.raises(ValueError, match="--silent-store"):
@@ -328,3 +347,23 @@ def test_kusto_client_retries_transient_503():
         client._http = httpx.Client(base_url="http://kusto.test", transport=httpx.MockTransport(handler))
         assert client.query("print ok = 1") == [{"ok": 1}]
     assert calls == 2
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ({"json": {"error": {"message": "Request is invalid", "@message": "SEM0100: no column 'x'"}}}, "SEM0100"),
+        ({"text": "gateway says no"}, "gateway says no"),
+        ({"json": ["unexpected"]}, "unexpected"),
+    ],
+)
+def test_kusto_errors_name_the_reason(body, reason):
+    import httpx
+
+    from local.kusto import Kusto, KustoError
+
+    with Kusto("http://kusto.test", "ops") as client:
+        transport = httpx.MockTransport(lambda _: httpx.Response(400, **body))
+        client._http = httpx.Client(base_url="http://kusto.test", transport=transport)
+        with pytest.raises(KustoError, match=reason):
+            client.query("T | where x")

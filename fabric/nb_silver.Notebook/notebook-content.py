@@ -95,6 +95,10 @@ for entity, columns in ENTITIES.items():
 #
 # `orders_typed` holds every order. `silver.orders` and `quarantine.orders` split it in two, so
 # typed = silver + quarantine always holds and a difference in totals can be explained.
+#
+# An order time before 2020, or later than its own file, counts as unreadable. One order in the year 9999 would
+# otherwise stretch `gold.dim_date` over 8,000 years. The time is checked before the newest version is chosen, so that
+# a copy with a broken time never replaces a good one from the same file.
 
 # CELL ********************
 
@@ -107,7 +111,7 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(customer_id AS BIGINT)           AS customer_id,
 # MAGIC        customer_id                               AS customer_id_as_sent,
 # MAGIC        store_id,
-# MAGIC        TRY_CAST(order_ts AS TIMESTAMP)           AS order_ts,
+# MAGIC        checked_ts                                AS order_ts,
 # MAGIC        order_ts                                  AS order_ts_as_sent,
 # MAGIC        provider,
 # MAGIC        TRY_CAST(discount AS DECIMAL(18, 2))      AS discount,
@@ -122,11 +126,17 @@ for entity, columns in ENTITIES.items():
 # MAGIC     SELECT *,
 # MAGIC            ROW_NUMBER() OVER (
 # MAGIC                PARTITION BY TRY_CAST(order_id AS BIGINT)
-# MAGIC                ORDER BY file_date DESC, TRY_CAST(order_ts AS TIMESTAMP) DESC,
+# MAGIC                ORDER BY file_date DESC, checked_ts DESC NULLS LAST,
 # MAGIC                         TRY_CAST(delivered_ts AS TIMESTAMP) DESC, status DESC
 # MAGIC            ) AS version
-# MAGIC     FROM bronze.orders
-# MAGIC     WHERE TRY_CAST(order_id AS BIGINT) IS NOT NULL
+# MAGIC     FROM (
+# MAGIC         SELECT *,
+# MAGIC                CASE WHEN TRY_CAST(order_ts AS TIMESTAMP) >= TIMESTAMP '2020-01-01 00:00:00'
+# MAGIC                      AND TRY_CAST(order_ts AS TIMESTAMP) < DATE_ADD(file_date, 2)
+# MAGIC                     THEN TRY_CAST(order_ts AS TIMESTAMP) END AS checked_ts
+# MAGIC         FROM bronze.orders
+# MAGIC         WHERE TRY_CAST(order_id AS BIGINT) IS NOT NULL
+# MAGIC     )
 # MAGIC )
 # MAGIC WHERE version = 1
 # MAGIC UNION ALL
@@ -135,7 +145,7 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(customer_id AS BIGINT)           AS customer_id,
 # MAGIC        customer_id                               AS customer_id_as_sent,
 # MAGIC        store_id,
-# MAGIC        TRY_CAST(order_ts AS TIMESTAMP)           AS order_ts,
+# MAGIC        checked_ts                                AS order_ts,
 # MAGIC        order_ts                                  AS order_ts_as_sent,
 # MAGIC        provider,
 # MAGIC        TRY_CAST(discount AS DECIMAL(18, 2))      AS discount,
@@ -146,8 +156,14 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(promised_minutes AS INT)         AS promised_minutes,
 # MAGIC        TRY_CAST(delivered_ts AS TIMESTAMP)       AS delivered_ts,
 # MAGIC        file_date
-# MAGIC FROM bronze.orders
-# MAGIC WHERE TRY_CAST(order_id AS BIGINT) IS NULL;
+# MAGIC FROM (
+# MAGIC     SELECT *,
+# MAGIC            CASE WHEN TRY_CAST(order_ts AS TIMESTAMP) >= TIMESTAMP '2020-01-01 00:00:00'
+# MAGIC                  AND TRY_CAST(order_ts AS TIMESTAMP) < DATE_ADD(file_date, 2)
+# MAGIC                 THEN TRY_CAST(order_ts AS TIMESTAMP) END AS checked_ts
+# MAGIC     FROM bronze.orders
+# MAGIC     WHERE TRY_CAST(order_id AS BIGINT) IS NULL
+# MAGIC );
 
 # METADATA ********************
 
@@ -206,6 +222,9 @@ for entity, columns in ENTITIES.items():
 # ## The other entities
 #
 # Names and e-mail addresses stop here: nothing after Bronze needs them.
+#
+# Repeats are found by the typed key, so `007` and `7` are one customer. A key that is not a number is compared as
+# sent. The columns after `file_date` only make the choice between two rows of one file the same in every refresh.
 
 # CELL ********************
 
@@ -218,7 +237,11 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(quantity AS INT)              AS quantity,
 # MAGIC        TRY_CAST(unit_price AS DECIMAL(18, 2)) AS unit_price
 # MAGIC FROM (
-# MAGIC     SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id, product_id ORDER BY file_date DESC) AS version
+# MAGIC     SELECT *, ROW_NUMBER() OVER (
+# MAGIC                PARTITION BY COALESCE(CAST(TRY_CAST(order_id AS BIGINT) AS STRING), order_id),
+# MAGIC                             COALESCE(CAST(TRY_CAST(product_id AS INT) AS STRING), product_id)
+# MAGIC                ORDER BY file_date DESC, quantity DESC, unit_price DESC
+# MAGIC            ) AS version
 # MAGIC     FROM bronze.order_items
 # MAGIC )
 # MAGIC WHERE version = 1;
@@ -228,7 +251,10 @@ for entity, columns in ENTITIES.items():
 # MAGIC AS
 # MAGIC SELECT TRY_CAST(customer_id AS BIGINT) AS customer_id, city, segment
 # MAGIC FROM (
-# MAGIC     SELECT *, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY file_date DESC) AS version
+# MAGIC     SELECT *, ROW_NUMBER() OVER (
+# MAGIC                PARTITION BY COALESCE(CAST(TRY_CAST(customer_id AS BIGINT) AS STRING), customer_id)
+# MAGIC                ORDER BY file_date DESC, city, segment
+# MAGIC            ) AS version
 # MAGIC     FROM bronze.customers
 # MAGIC )
 # MAGIC WHERE version = 1;
@@ -238,7 +264,7 @@ for entity, columns in ENTITIES.items():
 # MAGIC AS
 # MAGIC SELECT store_id, store_name, city, TRY_CAST(promised_minutes AS INT) AS promised_minutes
 # MAGIC FROM (
-# MAGIC     SELECT *, ROW_NUMBER() OVER (PARTITION BY store_id ORDER BY file_date DESC) AS version
+# MAGIC     SELECT *, ROW_NUMBER() OVER (PARTITION BY store_id ORDER BY file_date DESC, store_name, city, promised_minutes) AS version
 # MAGIC     FROM bronze.stores
 # MAGIC )
 # MAGIC WHERE version = 1;
@@ -249,7 +275,10 @@ for entity, columns in ENTITIES.items():
 # MAGIC SELECT TRY_CAST(product_id AS INT) AS product_id, product_name, category,
 # MAGIC        TRY_CAST(price AS DECIMAL(18, 2)) AS price
 # MAGIC FROM (
-# MAGIC     SELECT *, ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY file_date DESC) AS version
+# MAGIC     SELECT *, ROW_NUMBER() OVER (
+# MAGIC                PARTITION BY COALESCE(CAST(TRY_CAST(product_id AS INT) AS STRING), product_id)
+# MAGIC                ORDER BY file_date DESC, product_name, category, price
+# MAGIC            ) AS version
 # MAGIC     FROM bronze.products
 # MAGIC )
 # MAGIC WHERE version = 1;

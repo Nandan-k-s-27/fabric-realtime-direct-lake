@@ -82,8 +82,8 @@ def replay(kusto, world, minutes, **faults):
 
 
 @pytest.fixture(scope="module")
-def calm(new_database, world):
-    kusto = new_database("calm")
+def calm(shared_database, world):
+    kusto = shared_database("calm")
     truth, alerts = replay(kusto, world, 10)
     return kusto, truth, alerts
 
@@ -148,12 +148,17 @@ def test_bad_values_never_block_ingestion(new_database):
     cases = [
         good,
         good | {"event_id": "b", "amount": "not a number"},
+        good | {"event_id": "0b8f6a52-3c1e-5d7a-9e44-7f2f1a6c9d10"},
+        good | {"event_id": 7},
+        good | {"event_id": [1]},
         good | {"event_id": "c", "event_time": "yesterday"},
         good | {"event_id": None},
         good | {"event_id": ""},
         good | {"event_id": {"nested": 1}},
         {"unrelated": True},
         {},
+        good | {"event_id": "d", "event_time": "9999-12-31T00:00:00Z"},
+        good | {"event_id": "e", "event_time": "1970-01-01T00:00:00Z"},
     ]
     kusto.ingest(json.dumps(c).encode() for c in cases)
     row = kusto.query("RawIsAccountedFor()")[0]
@@ -161,9 +166,12 @@ def test_bad_values_never_block_ingestion(new_database):
     reasons = kusto.query("AppEventsRejected | summarize n = count() by reason")
     assert {r["reason"]: r["n"] for r in reasons} == {
         "missing event_time": 1,
-        "missing event_id": 3,
+        "missing event_id": 4,
         "missing event_id and event_time": 2,
+        "implausible event_time": 2,
     }
+    accepted = {r["event_id"] for r in kusto.query("AppEvents | project event_id")}
+    assert accepted == {"a", "b", "0b8f6a52-3c1e-5d7a-9e44-7f2f1a6c9d10", "7"}
     assert kusto.query("AppEvents | where event_id == 'b' | project no_amount = isnull(amount)") == [
         {"no_amount": True}
     ]
@@ -176,13 +184,61 @@ def test_pipeline_health_sees_old_data_and_rejects(new_database):
     def breaches():
         return {r["signal"] for r in kusto.query("PipelineHealth()") if r["is_breach"]}
 
-    assert breaches() == {"minutes since newest event"}
+    assert breaches() == {"minutes since newest event"}  # no event at all must not read as 0 minutes
     now = datetime.now(UTC).isoformat()
     fresh = [json.dumps({"event_id": str(n), "event_time": now}).encode() for n in range(50)]
     kusto.ingest(fresh)
     assert breaches() == set()
     kusto.ingest([b'{"event_id": "x"}'])
     assert breaches() == {"rejected share, 10 minutes"}
+    # Two days into an outage the newest event has left the window that is searched. That is still a breach.
+    later = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+    row = next(r for r in kusto.query(f"PipelineHealth(datetime({later}))") if r["signal"].startswith("minutes"))
+    assert (row["value"], row["is_breach"]) == (1440.0, 1)
+
+
+@pytest.mark.kusto
+def test_a_silent_store_stays_in_breach_until_it_sells_again(new_database):
+    kusto = new_database("silent_long")
+
+    def sell(store, first, last):
+        event = {"event_type": "order_placed", "store_id": store, "city": "Pune"}
+        times = [START + n * MINUTE for n in range(first, last)]
+        kusto.ingest(
+            json.dumps(event | {"event_id": f"{store}-{t}", "event_time": t.isoformat()}).encode() for t in times
+        )
+
+    def silent(minute):
+        return [r["store_id"] for r in kusto.query(f"SilentStores(datetime({(START + minute * MINUTE).isoformat()}))")]
+
+    sell("S001", 0, 60)
+    sell("S002", 0, 400)
+    assert silent(70) == []
+    assert [silent(m) for m in (76, 100, 130, 240)] == [["S001"]] * 4
+    assert silent(60 + 4 * 60 + 5) == []  # after four hours it counts as closed
+    sell("S001", 240, 245)
+    assert silent(245) == []
+
+
+@pytest.mark.kusto
+def test_an_outage_of_the_feed_does_not_make_every_store_silent(new_database):
+    kusto = new_database("outage")
+
+    def sell(store, first, last):
+        event = {"event_type": "order_placed", "store_id": store, "city": "Pune"}
+        times = [START + n * MINUTE for n in range(first, last)]
+        kusto.ingest(
+            json.dumps(event | {"event_id": f"{store}-{t}", "event_time": t.isoformat()}).encode() for t in times
+        )
+
+    def silent(minute):
+        return [r["store_id"] for r in kusto.query(f"SilentStores(datetime({(START + minute * MINUTE).isoformat()}))")]
+
+    sell("S001", 0, 60)
+    sell("S002", 0, 60)
+    sell("S002", 180, 220)  # two hours later only one store is back
+    assert silent(181) == [] and silent(190) == []
+    assert silent(200) == ["S001"]  # the feed has been up for longer than the allowed silence
 
 
 @on_calm

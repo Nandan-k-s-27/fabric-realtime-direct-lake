@@ -41,9 +41,9 @@ ROWS = {
 }
 
 
-def save(result: dict, sku: str) -> Path:
+def save(result: dict, sku: str, path: Path | None = None) -> Path:
     RESULTS.mkdir(parents=True, exist_ok=True)
-    path = RESULTS / f"{sku}_{datetime.now(UTC):%Y%m%dT%H%M%S}.json"
+    path = path or RESULTS / f"{sku}_{datetime.now(UTC):%Y%m%dT%H%M%S}.json"
     path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return path
 
@@ -79,6 +79,8 @@ def experiment(args) -> dict:
             capacity.resume()
             capacity.scale(args.sku)
             result = {"sku": args.sku} | workload.run(fabric, args.workspace, entra_token, args.minutes)
+            result["manual"] = {"capacity_unit_seconds": None, "billed_after_pause": None}
+            saved = save(result, args.sku)  # paid for already: a failure below must not lose it
             ask = workload.report_client(fabric, fabric.workspace(args.workspace), entra_token(workload.DAX_SCOPE))
             try:
                 query = workload.QUERIES["month cards"]
@@ -97,10 +99,10 @@ def experiment(args) -> dict:
                         ask(query)
                         pause["seconds_until_report_works"] = round(time.monotonic() - start, 1)
                         break
-                    except httpx.HTTPStatusError:
+                    except httpx.HTTPError:  # also a dropped connection or a timeout, while it wakes up
                         time.sleep(5)
                 result["pause"] = pause
-                result["manual"] = {"capacity_unit_seconds": None, "billed_after_pause": None}
+                save(result, args.sku, saved)
             finally:
                 close = getattr(ask, "close", None)
                 if close:
@@ -108,8 +110,10 @@ def experiment(args) -> dict:
         finally:
             # Never leave a paid capacity running, even if resume/scale or workload fails.
             final_status = _pause_with_retry(capacity)
+    if final_status is None:
+        raise RuntimeError(f"results are in {saved}, but the capacity may still be running and costing money")
     return {
-        "saved": str(save(result, args.sku)),
+        "saved": str(saved),
         "final_status": final_status,
         "next": "fill in `manual`, then run `opscap report`",
     }
@@ -137,7 +141,9 @@ def report(args) -> dict:
     results = {}
     for path in sorted(RESULTS.glob("*.json")):
         result = json.loads(path.read_text(encoding="utf-8"))
-        results[result["sku"]] = result
+        # A run that stopped before the pause test must not replace a complete one.
+        if "pause" in result or "pause" not in results.get(result["sku"], {}):
+            results[result["sku"]] = result
     body = table(results) if results else "No run yet. This table is written by `opscap report`."
     text = REPORT.read_text(encoding="utf-8")
     if text.count(START) != 1 or text.count(END) != 1 or text.index(START) >= text.index(END):
@@ -171,7 +177,10 @@ def main() -> None:
     sub.add_parser("report", help=report.__doc__).set_defaults(run=report)
 
     args = p.parse_args()
-    print(json.dumps(args.run(args), indent=2))
+    try:
+        print(json.dumps(args.run(args), indent=2))
+    except (RuntimeError, ValueError, OSError, httpx.HTTPError) as error:
+        raise SystemExit(f"opscap: {error}") from error
 
 
 if __name__ == "__main__":

@@ -45,3 +45,11 @@ find_replace:
       prod: "ops-alerts@example.com"
     item_type: "Reflex"
     file_path: "act_operations.Reflex/ReflexEntities.json"
+  # Every release writes this value, also over a rule that somebody started in the portal. `true` turns the alerts on.
+  - find_value: '"shouldRun": false'
+    replace_value:
+      dev: '"shouldRun": false'
+      test: '"shouldRun": false'
+      prod: '"shouldRun": false'
+    item_type: "Reflex"
+    file_path: "act_operations.Reflex/ReflexEntities.json"
