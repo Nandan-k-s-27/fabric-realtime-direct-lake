@@ -12,7 +12,11 @@ import httpx
 URL = "https://api.fabric.microsoft.com/v1"
 SCOPE = "https://api.fabric.microsoft.com/.default"
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
-TRUSTED_HOST_SUFFIXES = (".fabric.microsoft.com", ".powerbi.com")
+# Long-running operations sometimes point at a regional host such as wabi-<region>-redirect.analysis.windows.net.
+TRUSTED_HOST_SUFFIXES = (".fabric.microsoft.com", ".powerbi.com", ".analysis.windows.net")
+# A POST starts something: a deployment, a notebook. These answers mean that it certainly did not start.
+POST_RETRY_STATUSES = frozenset({429, 503})
+NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 class FabricError(RuntimeError):
@@ -94,6 +98,8 @@ class Fabric:
         url = path if path.startswith("https://") else f"{URL}/{path}"
         _check_trusted_url(url)
         attempts = 6
+        starts_something = method == "POST"
+        retry_statuses = POST_RETRY_STATUSES if starts_something else RETRY_STATUSES
         answer: httpx.Response | None = None
         for attempt in range(attempts):
             try:
@@ -101,11 +107,13 @@ class Fabric:
                     method, url, json=body, headers={"Authorization": f"Bearer {self._token()}"}
                 )
             except httpx.TransportError as error:
+                if starts_something and not isinstance(error, NOT_SENT):
+                    raise FabricError(f"{method} {url}: {error!r}. It may have started: look before a retry") from error
                 if attempt == attempts - 1:
-                    raise FabricError(f"{method} {url}: {error}") from error
+                    raise FabricError(f"{method} {url}: {error!r}") from error
                 self._sleep(min(2**attempt, 30))
                 continue
-            if answer.status_code not in RETRY_STATUSES:
+            if answer.status_code not in retry_statuses:
                 break
             if attempt < attempts - 1:
                 default_wait = 30 if answer.status_code == 429 else min(2**attempt, 30)
@@ -143,6 +151,8 @@ class Fabric:
             waited += pause
             answer = self.call("GET", url)
             state = self._json(answer, url)
+            if not state.get("status"):
+                raise FabricError(f"no status in the answer from {url}: {answer.text[:300]}")
             if state["status"] not in ("NotStarted", "Running", "InProgress"):
                 return state
         raise FabricError(f"no result after {minutes} minutes: {url}")

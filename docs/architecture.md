@@ -57,9 +57,11 @@ Building it showed that some of the first ideas do not hold. These are deliberat
 |---|---|---|
 | Alert when 30 attempts and more than 10% fail | The same, and the lower end of the Wilson interval must be above 6% | With 30 attempts, a healthy provider at 3% crosses 10% by chance in 1.2% of windows. Many pairs checked every minute turn that into regular false pages |
 | Alert query returns only breaches | It returns every pair with `is_breach` 0 or 1 | A rule that fires when a value *becomes* 1 must see the 0 in between, or it never fires again |
+| A silent store is judged by the hour before now | By the hour before its last order | The first version forgot the store's normal trade while it was silent, so the alert ended without a repair |
+| Any readable time is accepted | Only 2020 to tomorrow | One event from the year 9999 would stretch `gold.dim_date` over 8,000 years |
 | Default ingestion batching | 10 seconds | The default window of 5 minutes would use the whole alert budget |
 | `CAST` in Silver | `TRY_CAST` | A `CAST` error returns NULL or stops the refresh, depending on the ANSI setting of the runtime |
-| One reject reason | Three | "Which field is missing" is the first question anyone asks |
+| One reject reason | Four | "Which field is missing" is the first question anyone asks |
 | Repeat rate over all customers | Only customers whose first order is at least 30 days old | Newer customers cannot have a 30-day answer yet, and would pull the rate down |
 
 ## Security

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from generator.cli import TOPIC
 from local.activator import Activator
-from local.kusto import Kusto, schema_script
+from local.kusto import Kusto, KustoError, schema_script
 
 
 def live(args) -> dict:
@@ -105,7 +105,10 @@ def main() -> None:
     g.set_defaults(run=gold)
 
     args = p.parse_args()
-    print(json.dumps(args.run(args), indent=2, default=str))
+    try:
+        print(json.dumps(args.run(args), indent=2, default=str))
+    except (KustoError, OSError) as error:
+        raise SystemExit(f"opslocal: {error}") from error
 
 
 if __name__ == "__main__":

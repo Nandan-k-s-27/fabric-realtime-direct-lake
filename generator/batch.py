@@ -126,6 +126,9 @@ def batch_truth(orders: list[Order], world: World, last_day: date, defects: floa
         cell[0] += 1
         cell[1] += len(theirs) > 1 and theirs[1].placed_at <= first.placed_at + timedelta(days=30)
 
+    def share(part: float, whole: int, digits: int) -> float | None:
+        return round(part / whole, digits) if whole else None  # nothing to judge is not the same as 0
+
     net = sum(by_city_month.values(), Decimal(0))
     judged, repeated = (repeat["on_time"][n] + repeat["late"][n] for n in (0, 1))
     return {
@@ -135,11 +138,11 @@ def batch_truth(orders: list[Order], world: World, last_day: date, defects: floa
         "order_items": sum(len(o.items) for o in good),
         "customers": len({o.customer_id for o in orders}),
         "net_revenue": str(net),
-        "average_order_value": round(float(net) / max(len(completed), 1), 4),
-        "late_delivery_share": round(sum(o.is_late for o in completed) / max(len(completed), 1), 6),
-        "repeat_rate_30d": round(repeated / max(judged, 1), 6),
-        "repeat_rate_30d_after_on_time": round(repeat["on_time"][1] / max(repeat["on_time"][0], 1), 6),
-        "repeat_rate_30d_after_late": round(repeat["late"][1] / max(repeat["late"][0], 1), 6),
+        "average_order_value": share(float(net), len(completed), 4),
+        "late_delivery_share": share(sum(o.is_late for o in completed), len(completed), 6),
+        "repeat_rate_30d": share(repeated, judged, 6),
+        "repeat_rate_30d_after_on_time": share(repeat["on_time"][1], repeat["on_time"][0], 6),
+        "repeat_rate_30d_after_late": share(repeat["late"][1], repeat["late"][0], 6),
         "net_revenue_by_city_month": {k: str(v) for k, v in sorted(by_city_month.items())},
     }
 

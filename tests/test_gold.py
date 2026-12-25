@@ -44,7 +44,7 @@ def run_checks(lake, truth):
 def test_every_check_and_every_total_matches_the_generator(built, capsys):
     run_checks(*built)
     printed = capsys.readouterr().out
-    assert "19 of 19 checks pass" in printed
+    assert "20 of 20 checks pass" in printed
     assert "14 of 14 totals match the generator" in printed
 
 
@@ -70,6 +70,12 @@ def test_the_checks_catch_a_wrong_total(built):
         ("gold.fact_orders", "SELECT * FROM {0} UNION ALL (SELECT * FROM {0} LIMIT 1)", "fact_orders key"),
         ("gold.dim_store", "SELECT * FROM {0} WHERE store_key <> 1", "orders to store"),
         ("quarantine.orders", "SELECT * FROM {0} LIMIT 0", "every order is in Silver or quarantine"),
+        ("gold.fact_order_items", "SELECT * FROM {0} WHERE order_id % 50 <> 0", "items add up to the order"),
+        (
+            "gold.fact_orders",
+            "SELECT * EXCEPT (status), IF(order_id % 50 = 0, 'shipped', status) AS status FROM {0}",
+            "every status is known",
+        ),
     ],
 )
 def test_the_checks_catch_damage(built, view, damage, check):
@@ -142,6 +148,11 @@ def test_null_and_unnormalized_order_ids_do_not_collapse_or_duplicate(built):
                    store_id, order_ts, provider, discount, amount, refund_amount, status,
                    promised_minutes, delivered_ts, file_date
             FROM _sample_order
+            UNION ALL
+            SELECT CONCAT('9', order_id) AS order_id, customer_id,
+                   store_id, '9999-01-01T00:00:00.000Z' AS order_ts, provider, discount, amount, refund_amount, status,
+                   promised_minutes, delivered_ts, file_date
+            FROM _sample_order
         """)
         lake.view("bronze.orders", orig_orders.unionByName(bad_orders))
         bad_event = orig_events.limit(1).selectExpr(
@@ -162,7 +173,8 @@ def test_null_and_unnormalized_order_ids_do_not_collapse_or_duplicate(built):
         lake.run("nb_gold")
 
         assert lake.sql("SELECT COUNT(*) FROM silver.orders").collect()[0][0] == base_silver
-        assert lake.sql("SELECT COUNT(*) FROM quarantine.orders").collect()[0][0] == base_quarantine + 2
+        assert lake.sql("SELECT COUNT(*) FROM quarantine.orders").collect()[0][0] == base_quarantine + 3
+        assert lake.sql("SELECT YEAR(MAX(date)) FROM gold.dim_date").collect()[0][0] == 2026
         bad_kept = lake.sql("SELECT order_id_as_sent FROM quarantine.orders WHERE order_id IS NULL").collect()
         assert {r["order_id_as_sent"] for r in bad_kept} >= {None, "BAD_ID"}
         assert lake.sql("SELECT COUNT(*) FROM silver.payments WHERE event_id = 'bad-amount-evt'").collect()[0][0] == 1
@@ -174,3 +186,17 @@ def test_null_and_unnormalized_order_ids_do_not_collapse_or_duplicate(built):
             if not re.match(r"CREATE SCHEMA", stmt):
                 lake.sql(stmt)
         lake.run("nb_gold")
+
+
+def test_a_short_history_matches_although_no_repeat_rate_exists(built, tmp_path, capsys):
+    """Last in this file: it replaces the tables that the other tests read."""
+    world, days = World(customers=150), 8
+    orders = simulate_history(world, FIRST, days)
+    write_files(orders, world, tmp_path / "landing", FIRST, days)
+    start = min(o.placed_at for o in orders)
+    sent = messages(orders, start, max(o.placed_at for o in orders) + timedelta(hours=1), Faults())
+    (tmp_path / "events.jsonl").write_bytes(b"\n".join(m.body for m in sent) + b"\n")
+    truth = batch_truth(orders, world, FIRST + timedelta(days=days - 1)) | stream_truth(sent)
+    assert truth["repeat_rate_30d"] is None
+    run_checks(build(built[0].spark, tmp_path), truth)
+    assert "14 of 14 totals match the generator" in capsys.readouterr().out

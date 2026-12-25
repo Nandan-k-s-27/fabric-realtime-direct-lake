@@ -66,9 +66,9 @@ Follow [First setup in Fabric](docs/runbook.md#first-setup-in-fabric). Note that
 | Command | What it does |
 |---|---|
 | `opsgen upload` | Copies the daily files to ADLS |
-| `opsdeploy create-pipeline` | Creates the deployment pipeline and assigns the three workspaces |
-| `opsdeploy sync`, `check`, `promote` | Git to dev, apply views and run tests, dev to test to prod: [docs/promotion.md](docs/promotion.md) |
-| `opsdeploy release --stage <dev\|test\|prod>` | Publishes directly from checkout with `fabric-cicd` (works with SHA-256 repos) |
+| `opsdeploy release --stage <dev\|test\|prod>` | Publishes the committed checkout with `fabric-cicd`. Used here, because this repository is SHA-256 |
+| `opsdeploy check --stage <dev\|test\|prod>` | Applies the lake views and runs the data and model tests |
+| `opsdeploy create-pipeline`, `sync`, `promote` | The same with Fabric's deployment pipeline, for SHA-1 repositories: [docs/promotion.md](docs/promotion.md) |
 | `opscap experiment` | The F2 and F4 test, including pause and resume: [docs/capacity-report.md](docs/capacity-report.md) |
 
 ## What was measured

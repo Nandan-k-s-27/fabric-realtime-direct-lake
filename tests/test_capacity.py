@@ -83,6 +83,66 @@ def test_a_failed_capacity_is_reported(capacity):
         capacity(FakeAzure(state="Failed")).scale("F4")
 
 
+def test_pause_waits_until_azure_has_finished_resuming(capacity):
+    """Azure refuses an action during another one, and giving up here would leave the capacity running."""
+    azure = FakeAzure(state="Resuming")
+    azure.next = ["Resuming", "Active"]
+    client = capacity(azure)
+    client.pause()
+    assert client.status()["state"] == "Paused" and azure.calls == ["/suspend"]
+
+
+@pytest.fixture
+def paid_run(monkeypatch, tmp_path):
+    """The experiment with everything around it replaced. Returns (run it, saved results)."""
+
+    def run(asks, final_status):
+        class Fake:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return None
+
+            def __getattr__(self, name):
+                return lambda *_: 1.0
+
+        def ask(_query):
+            if error := asks.pop(0):
+                raise error
+
+        monkeypatch.setattr(cli, "RESULTS", tmp_path)
+        monkeypatch.setattr(cli, "entra_token", lambda *_: None)
+        monkeypatch.setattr(cli, "Capacity", lambda *_: Fake())
+        monkeypatch.setattr(cli, "Fabric", lambda *_: Fake())
+        monkeypatch.setattr(cli.workload, "run", lambda *_: {"events_sent": 9})
+        monkeypatch.setattr(cli.workload, "report_client", lambda *_: ask)
+        monkeypatch.setattr(cli, "_pause_with_retry", lambda _: final_status)
+        monkeypatch.setattr(cli.time, "sleep", lambda _: None)
+        return cli.experiment(argparse.Namespace(sku="F2", workspace="ops-dev", minutes=5, allow_long=False))
+
+    return run, lambda: [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.glob("*.json")]
+
+
+def test_a_timeout_while_the_capacity_wakes_up_is_not_the_end(paid_run):
+    run, results = paid_run
+    run([None, httpx.ReadTimeout("waking up"), None], {"state": "Paused"})
+    [result] = results()
+    assert result["events_sent"] == 9 and "seconds_until_report_works" in result["pause"]
+
+
+def test_measurements_survive_a_later_failure(paid_run):
+    run, results = paid_run
+    with pytest.raises(ZeroDivisionError):
+        run([None, ZeroDivisionError()], {"state": "Paused"})
+    assert results()[0]["events_sent"] == 9
+
+
+def test_a_capacity_that_does_not_pause_fails_the_run(paid_run):
+    with pytest.raises(RuntimeError, match="still be running"):
+        paid_run[0]([None, None], None)
+
+
 def test_experiment_always_pauses_when_scale_fails():
     calls = []
 

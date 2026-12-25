@@ -1,9 +1,11 @@
 // The two functions are exact opposites, so every raw message lands in one table or the other.
+// A time far outside the present is a broken clock. Accepting it would stretch gold.dim_date over centuries.
 .create-or-alter function with (folder = "ingest", docstring = "Messages that can be used") ParseAppEvents() {
     AppEventsRaw
     | extend event_id = iff(gettype(payload.event_id) == "string", trim(@"\s+", tostring(payload.event_id)), ""),
              event_time = todatetime(payload.event_time)
     | where isnotempty(event_id) and isnotnull(event_time)
+    | where event_time between (datetime(2020-01-01) .. (now() + 1d))
     | project event_id, event_type = tostring(payload.event_type), event_time,
               order_id = tostring(payload.order_id), store_id = tostring(payload.store_id),
               city = tostring(payload.city), provider = tostring(payload.provider),
@@ -13,8 +15,10 @@
 .create-or-alter function with (folder = "ingest", docstring = "Messages that cannot, and why") RejectAppEvents() {
     AppEventsRaw
     | extend no_id = gettype(payload.event_id) != "string" or isempty(trim(@"\s+", tostring(payload.event_id))),
-             no_time = isnull(todatetime(payload.event_time))
-    | where no_id or no_time
-    | project payload, reason = case(no_id and no_time, "missing event_id and event_time", no_id, "missing event_id", "missing event_time"),
+             event_time = todatetime(payload.event_time)
+    | extend no_time = isnull(event_time),
+             odd_time = isnotnull(event_time) and event_time !between (datetime(2020-01-01) .. (now() + 1d))
+    | where no_id or no_time or odd_time
+    | project payload, reason = case(no_id and no_time, "missing event_id and event_time", no_id, "missing event_id", no_time, "missing event_time", "implausible event_time"),
               ingested_at = ingestion_time()
 }

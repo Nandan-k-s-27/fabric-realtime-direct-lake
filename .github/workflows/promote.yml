@@ -1,6 +1,7 @@
 # After a merge: Git -> ops-dev -> ops-test -> (approval) -> ops-prod.
 # Off until the repository variable FABRIC_ENABLED is `true`. Setup: docs/promotion.md.
-# Note: Fabric Git Integration requires a SHA-1 repository; see docs/promotion.md.
+# Every stage gets the tested commit with fabric-cicd. The variable FABRIC_DEPLOY_MODE = `pipeline` uses Fabric's Git
+# integration and deployment pipeline instead. That needs a SHA-1 repository, and this one is SHA-256.
 name: Promote
 
 on:
@@ -19,6 +20,7 @@ concurrency:
 
 env:
   COMMIT: ${{ github.event.workflow_run.head_sha }}
+  MODE: ${{ vars.FABRIC_DEPLOY_MODE || 'release' }}
 
 jobs:
   dev:
@@ -29,20 +31,24 @@ jobs:
     timeout-minutes: 90
     environment: dev
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.COMMIT }}
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: uv sync --locked --all-extras
-      - uses: azure/login@v3
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
       - name: Update ops-dev and test it
         run: |
-          uv run opsdeploy sync --commit "$COMMIT"
+          case "$MODE" in
+            release) uv run opsdeploy release --stage dev ;;
+            pipeline) uv run opsdeploy sync --commit "$COMMIT" ;;
+            *) echo "FABRIC_DEPLOY_MODE must be release or pipeline, not $MODE"; exit 1 ;;
+          esac
           uv run opsdeploy check --stage dev
           uv run pytest -m fabric
         env:
@@ -58,19 +64,24 @@ jobs:
     timeout-minutes: 90
     environment: test
     steps: &promote-stage
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.COMMIT }}
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
       - run: uv sync --locked --extra deploy
-      - uses: azure/login@v3
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
       - name: Promote to stage
-        run: uv run opsdeploy promote --to "$STAGE" --note "Commit $COMMIT"
+        run: |
+          case "$MODE" in
+            release) uv run opsdeploy release --stage "$STAGE" && uv run opsdeploy check --stage "$STAGE" ;;
+            pipeline) uv run opsdeploy promote --to "$STAGE" --note "Commit $COMMIT" ;;
+            *) echo "FABRIC_DEPLOY_MODE must be release or pipeline, not $MODE"; exit 1 ;;
+          esac
         env:
           STAGE: ${{ github.job }}
 

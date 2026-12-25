@@ -3,7 +3,8 @@
 # The emulator licence forbids benchmarking: use it to check answers, never speed.
 services:
   kusto:
-    image: mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest
+    # Microsoft publishes only `latest`. The digest keeps a new release from breaking CI; Dependabot proposes updates.
+    image: mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest@sha256:07c5919daad734d642a481e5765f294af659d31c99c7634b0d078451dd349bd2
     environment: { ACCEPT_EULA: "Y" }
     ports: ["127.0.0.1:${KUSTO_PORT:-18080}:8080"]
     mem_limit: ${KUSTO_MEMORY:-3g}

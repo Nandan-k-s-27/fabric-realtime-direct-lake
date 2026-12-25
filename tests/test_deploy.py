@@ -281,6 +281,82 @@ def test_the_client_retries_transport_error():
     assert slept == [1]
 
 
+@pytest.mark.parametrize(
+    ("method", "failure", "tries"),
+    [
+        ("POST", httpx.ReadTimeout("slow"), 1),  # Fabric may have started the deployment
+        ("POST", 502, 1),
+        ("POST", httpx.ConnectError("no route"), 6),  # it never arrived
+        ("POST", 503, 6),
+        ("GET", httpx.ReadTimeout("slow"), 6),
+        ("GET", 502, 6),
+    ],
+)
+def test_only_calls_that_cannot_run_twice_are_repeated(method, failure, tries):
+    seen = []
+
+    def handle(request):
+        seen.append(request)
+        if isinstance(failure, Exception):
+            raise failure
+        return httpx.Response(failure)
+
+    client = Fabric(lambda: "token", httpx.MockTransport(handle), lambda _: None)
+    with pytest.raises(FabricError):
+        client.call(method, "deploymentPipelines/p/deploy")
+    assert len(seen) == tries
+
+
+def test_the_client_follows_an_operation_to_its_regional_host():
+    url = "https://wabi-us-east2-b-primary-redirect.analysis.windows.net/v1/operations/1"
+    fake = FakeFabric(
+        {("POST", "x/deploy"): [(202, {"Location": url}, None)], ("GET", url): ok({"status": "Succeeded"})}
+    )
+    fake.client().operation("x/deploy")
+    assert [c[0] for c in fake.calls] == ["POST", "GET"]
+
+
+@pytest.mark.parametrize("host", ["analysis.windows.net.evil.example", "evilanalysis.windows.net", "example.com"])
+def test_lookalike_hosts_never_get_the_token(host):
+    with pytest.raises(FabricError, match="untrusted URL"):
+        FakeFabric({}).client().call("GET", f"https://{host}/v1/operations/1")
+
+
+def test_create_pipeline_continues_after_a_failure():
+    """The first run created the pipeline and assigned dev, then stopped."""
+    stages = [{"id": f"s-{s}", "displayName": s} for s in cli.STAGES]
+    stages[0]["workspaceId"] = "w-dev"
+    fake = FakeFabric(
+        {
+            ("GET", "workspaces"): WORKSPACES,
+            ("GET", "deploymentPipelines"): ok({"value": [{"id": "p", "displayName": cli.PIPELINE}]}),
+            ("GET", "deploymentPipelines/p/stages"): ok({"value": stages}),
+            ("POST", "deploymentPipelines/p/stages/s-test/assignWorkspace"): ok(None),
+            ("POST", "deploymentPipelines/p/stages/s-prod/assignWorkspace"): ok(None),
+        }
+    )
+    cli.create_pipeline(fake.client(), None)
+    assert [body for _, body in fake.posts()] == [{"workspaceId": "w-test"}, {"workspaceId": "w-prod"}]
+
+
+def test_promotion_names_a_missing_stage():
+    answers = pipeline_answers("test")
+    answers["GET", "deploymentPipelines/p/stages"] = ok({"value": [{"id": "1", "displayName": "Development"}]})
+    with pytest.raises(FabricError, match="no stage called"):
+        promote(FakeFabric(answers))
+
+
+def test_release_refuses_placeholders_and_uncommitted_changes(monkeypatch):
+    fake = FakeFabric({})
+    with pytest.raises(FabricError, match="REPLACE-ACCOUNT"):
+        cli.release(fake.client(), argparse.Namespace(stage="prod", allow_dirty=True))
+    done = argparse.Namespace(stdout=" M fabric/nb_gold.Notebook/notebook-content.py\n")
+    monkeypatch.setattr(cli.subprocess, "run", lambda *_, **__: done)
+    with pytest.raises(FabricError, match="nb_gold"):
+        cli.release(fake.client(), argparse.Namespace(stage="prod", allow_dirty=False))
+    assert fake.calls == []
+
+
 def test_the_client_refuses_untrusted_redirect_host():
     fake = FakeFabric({})
     with pytest.raises(FabricError, match="untrusted URL"):
@@ -318,11 +394,12 @@ def test_release_bootstraps_shortcuts_on_second_pass_when_kql_db_missing():
     with (
         patch("azure.identity.DefaultAzureCredential"),
         patch("fabric_cicd.FabricWorkspace"),
+        patch.object(cli, "_refuse_placeholders"),
         patch.object(
             cli, "_publish_items", side_effect=lambda _t, *, publish_shortcuts: passes.append(publish_shortcuts)
         ),
     ):
-        cli.release(fake.client(), argparse.Namespace(stage="dev"))
+        cli.release(fake.client(), argparse.Namespace(stage="dev", allow_dirty=True))
     assert passes == [False, True]
 
 
@@ -339,11 +416,12 @@ def test_release_runs_single_pass_when_kql_db_exists():
     with (
         patch("azure.identity.DefaultAzureCredential"),
         patch("fabric_cicd.FabricWorkspace"),
+        patch.object(cli, "_refuse_placeholders"),
         patch.object(
             cli, "_publish_items", side_effect=lambda _t, *, publish_shortcuts: passes.append(publish_shortcuts)
         ),
     ):
-        cli.release(fake.client(), argparse.Namespace(stage="prod"))
+        cli.release(fake.client(), argparse.Namespace(stage="prod", allow_dirty=True))
     assert passes == [True]
 
 

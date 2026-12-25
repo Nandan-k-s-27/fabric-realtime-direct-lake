@@ -73,9 +73,13 @@ CHECKS = {
     "items add up to the order": """
         SELECT COUNT(*) FROM (
             SELECT o.order_id FROM gold.fact_orders o
-            JOIN gold.fact_order_items i ON i.order_id = o.order_id
+            LEFT JOIN gold.fact_order_items i ON i.order_id = o.order_id
             GROUP BY o.order_id, o.order_amount, o.discount_amount
-            HAVING SUM(i.gross_amount) <> o.order_amount + o.discount_amount)""",
+            HAVING NOT (COALESCE(SUM(i.gross_amount), 0) <=> o.order_amount + o.discount_amount))""",
+    # Gold counts revenue only for the statuses it knows, so a new one would vanish from the report.
+    "every status is known": """
+        SELECT COUNT(*) FROM gold.fact_orders
+        WHERE status IS NULL OR status NOT IN ('delivered', 'refunded', 'cancelled')""",
     "completed orders have a delivery time": """
         SELECT COUNT(*) FROM gold.fact_orders WHERE is_completed AND (delivery_minutes IS NULL OR delivery_minutes <= 0)""",
     "completed orders have promised minutes": """
@@ -129,9 +133,9 @@ TOTALS = {
     "orders_completed": COMPLETED,
     "order_items": "SELECT COUNT(*) FROM gold.fact_order_items",
     "customers": "SELECT COUNT(*) FROM gold.dim_customer",
-    "net_revenue": "SELECT SUM(net_amount) FROM gold.fact_orders",
-    "average_order_value": f"SELECT SUM(net_amount) / ({COMPLETED}) FROM gold.fact_orders",
-    "late_delivery_share": f"SELECT COUNT_IF(delivery_result = 'Late') / ({COMPLETED}) FROM gold.fact_orders",
+    "net_revenue": "SELECT COALESCE(SUM(net_amount), 0) FROM gold.fact_orders",
+    "average_order_value": f"SELECT SUM(net_amount) / NULLIF(({COMPLETED}), 0) FROM gold.fact_orders",
+    "late_delivery_share": f"SELECT COUNT_IF(delivery_result = 'Late') / NULLIF(({COMPLETED}), 0) FROM gold.fact_orders",
     "repeat_rate_30d": "SELECT AVG(repeated_within_30d) FROM gold.fact_orders",
     "repeat_rate_30d_after_on_time": """
         SELECT AVG(repeated_within_30d) FROM gold.fact_orders WHERE delivery_result = 'On time'""",
@@ -146,11 +150,15 @@ if expected:
     found = {name: spark.sql(query).collect()[0][0] for name, query in TOTALS.items()}
     # Counts and money must match exactly. Rates are rounded to 4 or 6 decimals in the manifest.
     tolerance = {n: Decimal("0.0001") if isinstance(known[n], float) else 0 for n in TOTALS}
-    wrong = {
-        n: f"expected {known[n]}, found {found[n]}"
-        for n in TOTALS
-        if abs(Decimal(str(found[n])) - Decimal(str(known[n]))) > tolerance[n]
-    }
+
+
+    def differs(name):
+        # A rate over nothing is unknown, not 0: a history under 30 days has no repeat rate.
+        if found[name] is None or known[name] is None:
+            return found[name] is not known[name]
+        return abs(Decimal(str(found[name])) - Decimal(str(known[name]))) > tolerance[name]
+
+    wrong = {n: f"expected {known[n]}, found {found[n]}" for n in TOTALS if differs(n)}
     by_city_month = {
         f"{r[0]}|{r[1]}": r[2]
         for r in spark.sql("""
@@ -186,6 +194,8 @@ if check_freshness:
         SELECT (UNIX_TIMESTAMP(CURRENT_TIMESTAMP())
                 - UNIX_TIMESTAMP(TO_UTC_TIMESTAMP(DATE_ADD(MAX(file_date), 1), 'Asia/Kolkata'))) / 3600
         FROM bronze.orders""").collect()[0][0]
+    if age is None:
+        raise AssertionError("Gold is stale: bronze.orders has no dated rows, so no file has arrived")
     print(f"newest business day ended {age:.1f} hours ago")
     if age > 26:
         raise AssertionError(f"Gold is stale: the newest business day ended {age:.1f} hours ago, limit 26")
