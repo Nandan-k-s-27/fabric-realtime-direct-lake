@@ -12,10 +12,11 @@
 .create-merge table AppEventsRejected (payload: dynamic, reason: string, ingested_at: datetime) with (docstring = "Messages without a usable event_id or event_time")
 
 // The two functions are exact opposites, so every raw message lands in one table or the other.
+// An event_id may be any plain value. Asking for gettype() == "string" would reject every UUID: Kusto calls it a guid.
 // A time far outside the present is a broken clock. Accepting it would stretch gold.dim_date over centuries.
 .create-or-alter function with (folder = "ingest", docstring = "Messages that can be used") ParseAppEvents() {
     AppEventsRaw
-    | extend event_id = iff(gettype(payload.event_id) == "string", trim(@"\s+", tostring(payload.event_id)), ""),
+    | extend event_id = iff(gettype(payload.event_id) in ("array", "dictionary"), "", trim(@"\s+", tostring(payload.event_id))),
              event_time = todatetime(payload.event_time)
     | where isnotempty(event_id) and isnotnull(event_time)
     | where event_time between (datetime(2020-01-01) .. (now() + 1d))
@@ -27,7 +28,7 @@
 
 .create-or-alter function with (folder = "ingest", docstring = "Messages that cannot, and why") RejectAppEvents() {
     AppEventsRaw
-    | extend no_id = gettype(payload.event_id) != "string" or isempty(trim(@"\s+", tostring(payload.event_id))),
+    | extend no_id = gettype(payload.event_id) in ("array", "dictionary") or isempty(trim(@"\s+", tostring(payload.event_id))),
              event_time = todatetime(payload.event_time)
     | extend no_time = isnull(event_time),
              odd_time = isnotnull(event_time) and event_time !between (datetime(2020-01-01) .. (now() + 1d))

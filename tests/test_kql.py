@@ -148,6 +148,9 @@ def test_bad_values_never_block_ingestion(new_database):
     cases = [
         good,
         good | {"event_id": "b", "amount": "not a number"},
+        good | {"event_id": "0b8f6a52-3c1e-5d7a-9e44-7f2f1a6c9d10"},
+        good | {"event_id": 7},
+        good | {"event_id": [1]},
         good | {"event_id": "c", "event_time": "yesterday"},
         good | {"event_id": None},
         good | {"event_id": ""},
@@ -163,10 +166,12 @@ def test_bad_values_never_block_ingestion(new_database):
     reasons = kusto.query("AppEventsRejected | summarize n = count() by reason")
     assert {r["reason"]: r["n"] for r in reasons} == {
         "missing event_time": 1,
-        "missing event_id": 3,
+        "missing event_id": 4,
         "missing event_id and event_time": 2,
         "implausible event_time": 2,
     }
+    accepted = {r["event_id"] for r in kusto.query("AppEvents | project event_id")}
+    assert accepted == {"a", "b", "0b8f6a52-3c1e-5d7a-9e44-7f2f1a6c9d10", "7"}
     assert kusto.query("AppEvents | where event_id == 'b' | project no_amount = isnull(amount)") == [
         {"no_amount": True}
     ]
