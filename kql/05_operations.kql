@@ -89,13 +89,13 @@
     let orders = AppEventsUnique | where event_type == "order_placed" and isnotempty(store_id) and event_time between ((until - remember - 1h) .. until);
     // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that.
     let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0;
-    let latest = orders
+    let last_orders = orders
         | summarize arg_max(event_time, city) by store_id
         | where event_time >= until - remember
         | project store_id, city, last_order = event_time;
     orders
     | project store_id, event_time
-    | join kind=inner latest on store_id
+    | join kind=inner last_orders on store_id
     | where event_time > last_order - 1h
     | summarize before = count() by store_id, city, last_order
     | extend expected = before * (silence / 1h)
