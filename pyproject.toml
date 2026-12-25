@@ -26,7 +26,7 @@ opscap = "capacity.cli:main"
 
 [dependency-groups]
 dev = ["jsonschema>=4.25", "pytest==9.2.0", "pytest-xdist>=3.8", "pyyaml>=6.0", "referencing>=0.36", "ruff==0.17.8"]
-spark = ["pyspark==4.0.1"]
+spark = ["pyspark==4.3.0"]
 
 [build-system]
 requires = ["hatchling"]
