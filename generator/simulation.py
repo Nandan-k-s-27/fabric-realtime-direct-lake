@@ -160,8 +160,15 @@ def business_date(at: datetime) -> date:
     return at.astimezone(IST).date()
 
 
-def simulate_history(world: World, first_day: date, days: int) -> list[Order]:
+def simulate_history(
+    world: World,
+    first_day: date,
+    days: int,
+    provider_failure_rates: dict[str, float] | None = None,
+) -> list[Order]:
     """Every customer signs up during the window; after each order they may come back."""
+    if days <= 0:
+        raise ValueError(f"days must be positive, got {days}")
     start = datetime(first_day.year, first_day.month, first_day.day, tzinfo=IST).astimezone(UTC)
     end = start + timedelta(days=days)
     drafts = []
@@ -169,7 +176,7 @@ def simulate_history(world: World, first_day: date, days: int) -> list[Order]:
         rng = random.Random(f"{world.seed}|{start:%Y%m%d}|{customer.customer_id}")
         at = _shopping_time(rng, start + timedelta(days=rng.randrange(days)))
         while at < end:
-            draft = _order(world, rng, customer, at, spike=None)
+            draft = _order(world, rng, customer, at, spike=None, provider_failure_rates=provider_failure_rates)
             drafts.append(draft)
             chance = RETURN_CHANCE["late" if draft.is_late else "on_time"]
             if draft.delivered_at is None or rng.random() >= chance:
@@ -185,8 +192,11 @@ def simulate_live(
     orders_per_minute: float,
     spike: Spike | None = None,
     silent: SilentStore | None = None,
+    provider_failure_rates: dict[str, float] | None = None,
 ) -> list[Order]:
     """A steady stream. Orders begin 45 minutes early so deliveries are already in progress at `start`."""
+    if orders_per_minute <= 0:
+        raise ValueError(f"orders_per_minute must be positive, got {orders_per_minute}")
     arrivals = random.Random(f"{world.seed}|{start.isoformat()}|arrivals")
     drafts, at = [], start - timedelta(minutes=45)
     while True:
@@ -195,7 +205,7 @@ def simulate_live(
             break
         # Each order has its own random stream, so a fault changes only the orders it targets.
         rng = random.Random(f"{world.seed}|{start.isoformat()}|{len(drafts)}")
-        drafts.append(_order(world, rng, rng.choice(world.customers), at, spike))
+        drafts.append(_order(world, rng, rng.choice(world.customers), at, spike, provider_failure_rates))
     orders = _number(drafts, start)
     return [o for o in orders if not (silent and silent.hits(o.store.store_id, o.placed_at))]
 
@@ -213,7 +223,14 @@ def _number(drafts: list[Order], start: datetime) -> list[Order]:
     return [replace(o, order_id=base + n) for n, o in enumerate(drafts, start=1)]
 
 
-def _order(world: World, rng: random.Random, customer: Customer, at: datetime, spike: Spike | None) -> Order:
+def _order(
+    world: World,
+    rng: random.Random,
+    customer: Customer,
+    at: datetime,
+    spike: Spike | None,
+    provider_failure_rates: dict[str, float] | None = None,
+) -> Order:
     store = rng.choice(world.stores_in[customer.city])
     items = tuple(
         Item(p.product_id, rng.choices([1, 2, 3], [7, 2, 1])[0], p.price)
@@ -232,9 +249,12 @@ def _order(world: World, rng: random.Random, customer: Customer, at: datetime, s
     )
 
     provider = rng.choices(list(PROVIDERS), list(PROVIDERS.values()))[0]
+    base_rate = (
+        provider_failure_rates.get(provider, NORMAL_FAILURE_RATE) if provider_failure_rates else NORMAL_FAILURE_RATE
+    )
     payments, paid_at = [], at + timedelta(seconds=rng.uniform(2, 20))
     while True:
-        rate = NORMAL_FAILURE_RATE
+        rate = base_rate
         if spike and spike.hits(store.city, provider, paid_at):
             rate = spike.failure_rate
         payments.append(Payment(paid_at, provider, rng.random() >= rate))

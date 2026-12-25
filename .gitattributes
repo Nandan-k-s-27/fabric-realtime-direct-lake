@@ -2,4 +2,6 @@
 *.sh text eol=lf
 *.kql text eol=lf
 *.tmdl text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
 fabric/** text eol=lf

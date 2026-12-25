@@ -31,7 +31,7 @@
 # MAGIC %%sql
 # MAGIC CREATE OR REPLACE MATERIALIZED LAKE VIEW gold.dim_store
 # MAGIC AS
-# MAGIC SELECT CAST(SUBSTRING(store_id, 2) AS INT) AS store_key, store_id, store_name, city, promised_minutes
+# MAGIC SELECT TRY_CAST(SUBSTRING(store_id, 2) AS INT) AS store_key, store_id, store_name, city, promised_minutes
 # MAGIC FROM silver.stores;
 # MAGIC
 # MAGIC CREATE OR REPLACE MATERIALIZED LAKE VIEW gold.dim_product
@@ -95,18 +95,18 @@
 # MAGIC SELECT o.order_id,
 # MAGIC        CAST(DATE_FORMAT(o.order_date, 'yyyyMMdd') AS INT) AS date_key,
 # MAGIC        o.customer_id                                      AS customer_key,
-# MAGIC        CAST(SUBSTRING(o.store_id, 2) AS INT)              AS store_key,
+# MAGIC        TRY_CAST(SUBSTRING(o.store_id, 2) AS INT)          AS store_key,
 # MAGIC        o.provider,
 # MAGIC        o.status,
-# MAGIC        o.status IN ('delivered', 'refunded')              AS is_completed,
+# MAGIC        COALESCE(o.status IN ('delivered', 'refunded'), FALSE) AS is_completed,
 # MAGIC        o.amount                                           AS order_amount,
 # MAGIC        o.discount                                         AS discount_amount,
 # MAGIC        o.refund_amount,
-# MAGIC        CASE WHEN o.status IN ('delivered', 'refunded') THEN o.amount - o.refund_amount
+# MAGIC        CASE WHEN o.status IN ('delivered', 'refunded') THEN CAST(o.amount - o.refund_amount AS DECIMAL(18, 2))
 # MAGIC             ELSE CAST(0 AS DECIMAL(18, 2)) END            AS net_amount,
 # MAGIC        CAST((UNIX_MILLIS(o.delivered_ts) - UNIX_MILLIS(o.order_ts)) / 60000.0 AS DOUBLE) AS delivery_minutes,
 # MAGIC        CASE WHEN o.status NOT IN ('delivered', 'refunded') THEN NULL
-# MAGIC             WHEN UNIX_MILLIS(o.delivered_ts) - UNIX_MILLIS(o.order_ts) > o.promised_minutes * 60000 THEN 'Late'
+# MAGIC             WHEN UNIX_MILLIS(o.delivered_ts) - UNIX_MILLIS(o.order_ts) > o.promised_minutes * 60000L THEN 'Late'
 # MAGIC             ELSE 'On time' END                            AS delivery_result,
 # MAGIC        CASE WHEN c.nth = 1 AND DATE_ADD(o.order_date, 30) <= h.last_date
 # MAGIC             THEN IF(c.next_ts <= o.order_ts + INTERVAL 30 DAYS, 1, 0) END AS repeated_within_30d
@@ -127,7 +127,7 @@
 # MAGIC CREATE OR REPLACE MATERIALIZED LAKE VIEW gold.fact_order_items
 # MAGIC AS
 # MAGIC SELECT i.order_id, o.date_key, o.store_key, o.customer_key, i.product_id AS product_key,
-# MAGIC        i.quantity, i.quantity * i.unit_price AS gross_amount, o.is_completed
+# MAGIC        i.quantity, CAST(i.quantity * i.unit_price AS DECIMAL(18, 2)) AS gross_amount, o.is_completed
 # MAGIC FROM silver.order_items i
 # MAGIC JOIN gold.fact_orders o ON o.order_id = i.order_id;
 # MAGIC
@@ -135,7 +135,7 @@
 # MAGIC AS
 # MAGIC SELECT event_id, order_id,
 # MAGIC        CAST(DATE_FORMAT(payment_date, 'yyyyMMdd') AS INT) AS date_key,
-# MAGIC        CAST(SUBSTRING(store_id, 2) AS INT)                AS store_key,
+# MAGIC        TRY_CAST(SUBSTRING(store_id, 2) AS INT)            AS store_key,
 # MAGIC        provider, paid_at, succeeded, amount
 # MAGIC FROM silver.payments;
 

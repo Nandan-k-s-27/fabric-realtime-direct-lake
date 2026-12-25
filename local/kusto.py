@@ -1,6 +1,7 @@
 """A small client for the Kusto REST API. Works against the local emulator and a Fabric Eventhouse."""
 
 import re
+import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -8,6 +9,8 @@ import httpx
 
 KQL = Path(__file__).parents[1] / "kql"
 FABRIC_ONLY = {"06_onelake.kql"}
+_TRANSIENT_STATUSES = {429, 502, 503, 504}
+_MAX_INLINE_BYTES = 512_000
 
 
 class KustoError(RuntimeError):
@@ -16,16 +19,43 @@ class KustoError(RuntimeError):
 
 class Kusto:
     def __init__(
-        self, url: str = "http://127.0.0.1:18080", database: str = "ops", token: Callable[[], str] | None = None
+        self,
+        url: str = "http://127.0.0.1:18080",
+        database: str = "ops",
+        token: Callable[[], str] | None = None,
+        retries: int = 3,
     ):
         self.database = database
         self._http = httpx.Client(base_url=url, timeout=120)
         self._token = token
+        self._retries = retries
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> "Kusto":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
 
     def _post(self, path: str, text: str, database: str | None) -> list[dict]:
-        headers = {"Authorization": f"Bearer {self._token()}"} if self._token else {}
         body = {"db": database or self.database, "csl": text}
-        answer = self._http.post(path, json=body, headers=headers)
+        answer = None
+        for attempt in range(self._retries):
+            headers = {"Authorization": f"Bearer {self._token()}"} if self._token else {}
+            try:
+                answer = self._http.post(path, json=body, headers=headers)
+            except httpx.TransportError as exc:
+                if attempt + 1 >= self._retries:
+                    raise KustoError(f"transport error after {self._retries} attempts: {exc}") from exc
+                time.sleep(0.5 * (2**attempt))
+                continue
+            if answer.status_code in _TRANSIENT_STATUSES and attempt + 1 < self._retries:
+                time.sleep(0.5 * (2**attempt))
+                continue
+            break
+        assert answer is not None
         if answer.status_code != 200:
             raise KustoError(f"{answer.status_code}: {answer.text[:600]}\n--- in\n{text[:400]}")
         table = answer.json()["Tables"][0]
@@ -52,11 +82,26 @@ class Kusto:
             self.command(statement)
 
     def ingest(self, payloads: Iterable[bytes]) -> None:
-        """Appends messages to AppEventsRaw, one per row, as the Eventstream destination does."""
-        rows = b"\n".join(payloads).decode()
-        if rows:
-            options = 'format = "json", ingestionMappingReference = "app_events_payload"'
+        """Appends messages to AppEventsRaw in bounded chunks, one per row, as Eventstream does."""
+        options = 'format = "json", ingestionMappingReference = "app_events_payload"'
+        chunk: list[bytes] = []
+        size = 0
+
+        def flush_chunk() -> None:
+            nonlocal size
+            if not chunk:
+                return
+            rows = b"\n".join(chunk).decode("utf-8")
             self.command(f".ingest inline into table AppEventsRaw with ({options}) <|\n{rows}")
+            chunk.clear()
+            size = 0
+
+        for item in payloads:
+            if chunk and size + len(item) + 1 > _MAX_INLINE_BYTES:
+                flush_chunk()
+            chunk.append(item)
+            size += len(item) + 1
+        flush_chunk()
 
 
 def commands(script: str) -> list[str]:

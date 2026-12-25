@@ -64,9 +64,11 @@ def test_a_spike_is_detected_once_within_five_minutes(eventhouse):
     sender = threading.Thread(target=sinks.send, args=(sent, TOPIC), daemon=True)
     sender.start()
     activator, alerts = Activator(eventhouse), []
-    while sender.is_alive():
+    deadline = datetime.now(UTC) + timedelta(minutes=15)
+    while sender.is_alive() and datetime.now(UTC) < deadline:
         time.sleep(30)
         now = datetime.now(UTC)
         alerts += [(now, key) for rule, key in activator.evaluate() if rule == "Payment failures"]
+    assert not sender.is_alive(), "sender did not finish within 15 minutes"
     assert [key for _, key in alerts] == ["Bengaluru / upi_fast"]
     assert alerts[0][0] - spike.start <= timedelta(minutes=5)

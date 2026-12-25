@@ -12,6 +12,24 @@
   "visual": {
     "visualType": "columnChart",
     "query": {
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Date"
+                  }
+                },
+                "Property": "Month"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ],
+        "isDefaultSort": false
+      },
       "queryState": {
         "Category": {
           "projections": [

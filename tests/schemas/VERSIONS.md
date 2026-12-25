@@ -18,3 +18,11 @@ and pinned to exact versions for deterministic offline validation.
 | `report/definition/filterConfiguration/1.3.0/schema-embedded.json` | `https://developer.microsoft.com/json-schemas/fabric/item/report/definition/filterConfiguration/1.3.0/schema-embedded.json` | `1.3.0` | 2026-12-04 |
 | `report/definition/formattingObjectDefinitions/1.5.0/schema.json` | `https://developer.microsoft.com/json-schemas/fabric/item/report/definition/formattingObjectDefinitions/1.5.0/schema.json` | `1.5.0` | 2026-12-04 |
 | `report/definition/semanticQuery/1.4.0/schema.json` | `https://developer.microsoft.com/json-schemas/fabric/item/report/definition/semanticQuery/1.4.0/schema.json` | `1.4.0` | 2026-12-04 |
+
+## Not yet vendored
+
+The following official schemas are referenced by Fabric Variable Library items but are not vendored in this offline environment, so `fabric/vl_ops.VariableLibrary/{settings,variables}.json` and `valueSets/*.json` intentionally omit `$schema` until they are downloaded directly from `microsoft/json-schemas` (`.platform` continues to validate against the vendored `gitIntegration/platformProperties/2.0.0/schema.json`):
+
+- `https://developer.microsoft.com/json-schemas/fabric/item/variableLibrary/definition/settings/1.0.0/schema.json`
+- `https://developer.microsoft.com/json-schemas/fabric/item/variableLibrary/definition/variables/1.0.0/schema.json`
+- `https://developer.microsoft.com/json-schemas/fabric/item/variableLibrary/definition/valueSet/1.0.0/schema.json`

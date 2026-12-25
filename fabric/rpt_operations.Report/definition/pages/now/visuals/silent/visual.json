@@ -12,6 +12,24 @@
   "visual": {
     "visualType": "tableEx",
     "query": {
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Live Silent Stores"
+                  }
+                },
+                "Property": "Minutes Silent"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      },
       "queryState": {
         "Values": {
           "projections": [

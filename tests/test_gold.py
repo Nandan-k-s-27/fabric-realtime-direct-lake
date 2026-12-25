@@ -44,7 +44,7 @@ def run_checks(lake, truth):
 def test_every_check_and_every_total_matches_the_generator(built, capsys):
     run_checks(*built)
     printed = capsys.readouterr().out
-    assert "18 of 18 checks pass" in printed
+    assert "19 of 19 checks pass" in printed
     assert "14 of 14 totals match the generator" in printed
 
 
@@ -101,6 +101,76 @@ def test_model_columns_exist_in_gold_with_a_matching_type(built):
         actual = dict(lake.sql(f"SELECT * FROM gold.{table.entity}").dtypes)
         for name, column in table.columns.items():
             found = actual.get(column["sourceColumn"], "nothing")
-            assert found.split("(")[0] in fits[column["dataType"]], f"{table.name}[{name}] is {found} in Gold"
+            kind = found.split("(")[0]
+            assert kind in fits[column["dataType"]], f"{table.name}[{name}] is {found} in Gold"
+            if column["dataType"] == "decimal":
+                precision, scale = map(int, found.removeprefix("decimal(").removesuffix(")").split(","))
+                assert precision <= 19 and scale <= 4, f"{table.name}[{name}] is {found}, exceeds fixed decimal(19,4)"
             checked += 1
     assert checked > 40
+
+
+def test_null_and_unnormalized_order_ids_do_not_collapse_or_duplicate(built):
+    """NULL/unparseable order_ids stay in quarantine; zero-padded duplicates collapse into one order."""
+    import re
+
+    from local.lakehouse import cells, statements
+
+    lake, _ = built
+    spark = lake.spark
+    orig_orders = lake.sql("SELECT * FROM bronze.orders")
+    orig_events = lake.sql("SELECT * FROM bronze.app_events")
+    silver_sql = [s for lang, src in cells("nb_silver") if lang == "sql" for s in statements(src)]
+    try:
+        base_quarantine = lake.sql("SELECT COUNT(*) FROM quarantine.orders").collect()[0][0]
+        base_silver = lake.sql("SELECT COUNT(*) FROM silver.orders").collect()[0][0]
+        sample = lake.sql("SELECT * FROM bronze.orders WHERE TRY_CAST(order_id AS BIGINT) IS NOT NULL LIMIT 1")
+        sample.createOrReplaceTempView("_sample_order")
+        # Pure Spark SQL avoids spawning a Python worker on Windows.
+        bad_orders = spark.sql("""
+            SELECT CAST(NULL AS STRING) AS order_id, CAST(NULL AS STRING) AS customer_id,
+                   store_id, order_ts, provider, discount, amount, refund_amount, status,
+                   promised_minutes, delivered_ts, file_date
+            FROM _sample_order
+            UNION ALL
+            SELECT 'BAD_ID' AS order_id, '1' AS customer_id,
+                   store_id, order_ts, provider, discount, amount, refund_amount, status,
+                   promised_minutes, delivered_ts, file_date
+            FROM _sample_order
+            UNION ALL
+            SELECT CONCAT('00', order_id) AS order_id, customer_id,
+                   store_id, order_ts, provider, discount, amount, refund_amount, status,
+                   promised_minutes, delivered_ts, file_date
+            FROM _sample_order
+        """)
+        lake.view("bronze.orders", orig_orders.unionByName(bad_orders))
+        bad_event = orig_events.limit(1).selectExpr(
+            "'bad-amount-evt' AS event_id",
+            "'payment_failed' AS event_type",
+            "event_time",
+            "order_id",
+            "store_id",
+            "city",
+            "provider",
+            "CAST(NULL AS DECIMAL(18, 2)) AS amount",
+            "ingested_at",
+        )
+        lake.view("bronze.app_events", orig_events.unionByName(bad_event))
+        for stmt in silver_sql:
+            if not re.match(r"CREATE SCHEMA", stmt):
+                lake.sql(stmt)
+        lake.run("nb_gold")
+
+        assert lake.sql("SELECT COUNT(*) FROM silver.orders").collect()[0][0] == base_silver
+        assert lake.sql("SELECT COUNT(*) FROM quarantine.orders").collect()[0][0] == base_quarantine + 2
+        bad_kept = lake.sql("SELECT order_id_as_sent FROM quarantine.orders WHERE order_id IS NULL").collect()
+        assert {r["order_id_as_sent"] for r in bad_kept} >= {None, "BAD_ID"}
+        assert lake.sql("SELECT COUNT(*) FROM silver.payments WHERE event_id = 'bad-amount-evt'").collect()[0][0] == 1
+        lake.run("nb_checks", check_freshness=False)
+    finally:
+        lake.view("bronze.orders", orig_orders)
+        lake.view("bronze.app_events", orig_events)
+        for stmt in silver_sql:
+            if not re.match(r"CREATE SCHEMA", stmt):
+                lake.sql(stmt)
+        lake.run("nb_gold")

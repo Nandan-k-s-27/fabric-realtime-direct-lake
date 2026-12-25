@@ -103,9 +103,12 @@ for entity, columns in ENTITIES.items():
 # MAGIC TBLPROPERTIES ("delta.enableChangeDataFeed" = "true")
 # MAGIC AS
 # MAGIC SELECT TRY_CAST(order_id AS BIGINT)              AS order_id,
+# MAGIC        order_id                                  AS order_id_as_sent,
 # MAGIC        TRY_CAST(customer_id AS BIGINT)           AS customer_id,
+# MAGIC        customer_id                               AS customer_id_as_sent,
 # MAGIC        store_id,
 # MAGIC        TRY_CAST(order_ts AS TIMESTAMP)           AS order_ts,
+# MAGIC        order_ts                                  AS order_ts_as_sent,
 # MAGIC        provider,
 # MAGIC        TRY_CAST(discount AS DECIMAL(18, 2))      AS discount,
 # MAGIC        TRY_CAST(amount AS DECIMAL(18, 2))        AS amount,
@@ -116,10 +119,35 @@ for entity, columns in ENTITIES.items():
 # MAGIC        TRY_CAST(delivered_ts AS TIMESTAMP)       AS delivered_ts,
 # MAGIC        file_date
 # MAGIC FROM (
-# MAGIC     SELECT *, ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY file_date DESC) AS version
+# MAGIC     SELECT *,
+# MAGIC            ROW_NUMBER() OVER (
+# MAGIC                PARTITION BY TRY_CAST(order_id AS BIGINT)
+# MAGIC                ORDER BY file_date DESC, TRY_CAST(order_ts AS TIMESTAMP) DESC,
+# MAGIC                         TRY_CAST(delivered_ts AS TIMESTAMP) DESC, status DESC
+# MAGIC            ) AS version
 # MAGIC     FROM bronze.orders
+# MAGIC     WHERE TRY_CAST(order_id AS BIGINT) IS NOT NULL
 # MAGIC )
-# MAGIC WHERE version = 1;
+# MAGIC WHERE version = 1
+# MAGIC UNION ALL
+# MAGIC SELECT TRY_CAST(order_id AS BIGINT)              AS order_id,
+# MAGIC        order_id                                  AS order_id_as_sent,
+# MAGIC        TRY_CAST(customer_id AS BIGINT)           AS customer_id,
+# MAGIC        customer_id                               AS customer_id_as_sent,
+# MAGIC        store_id,
+# MAGIC        TRY_CAST(order_ts AS TIMESTAMP)           AS order_ts,
+# MAGIC        order_ts                                  AS order_ts_as_sent,
+# MAGIC        provider,
+# MAGIC        TRY_CAST(discount AS DECIMAL(18, 2))      AS discount,
+# MAGIC        TRY_CAST(amount AS DECIMAL(18, 2))        AS amount,
+# MAGIC        amount                                    AS amount_as_sent,
+# MAGIC        TRY_CAST(refund_amount AS DECIMAL(18, 2)) AS refund_amount,
+# MAGIC        status,
+# MAGIC        TRY_CAST(promised_minutes AS INT)         AS promised_minutes,
+# MAGIC        TRY_CAST(delivered_ts AS TIMESTAMP)       AS delivered_ts,
+# MAGIC        file_date
+# MAGIC FROM bronze.orders
+# MAGIC WHERE TRY_CAST(order_id AS BIGINT) IS NULL;
 
 # METADATA ********************
 
@@ -157,7 +185,8 @@ for entity, columns in ENTITIES.items():
 # MAGIC %%sql
 # MAGIC CREATE OR REPLACE MATERIALIZED LAKE VIEW quarantine.orders
 # MAGIC AS
-# MAGIC SELECT order_id, customer_id, store_id, order_ts, amount_as_sent, status, file_date,
+# MAGIC SELECT order_id, order_id_as_sent, customer_id, customer_id_as_sent, store_id,
+# MAGIC        order_ts, order_ts_as_sent, amount_as_sent, status, file_date,
 # MAGIC        CONCAT_WS(', ',
 # MAGIC            IF(order_id IS NULL OR order_ts IS NULL, 'has_order', NULL),
 # MAGIC            IF(customer_id IS NULL, 'has_customer', NULL),
@@ -251,11 +280,16 @@ for entity, columns in ENTITIES.items():
 # MAGIC        event_time                         AS paid_at,
 # MAGIC        TO_DATE(FROM_UTC_TIMESTAMP(event_time, 'Asia/Kolkata')) AS payment_date,
 # MAGIC        event_type = 'payment_succeeded'   AS succeeded,
-# MAGIC        CAST(amount AS DECIMAL(18, 2))     AS amount
+# MAGIC        TRY_CAST(amount AS DECIMAL(18, 2)) AS amount
 # MAGIC FROM (
-# MAGIC     SELECT *, ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY ingested_at) AS copy
+# MAGIC     SELECT *,
+# MAGIC            ROW_NUMBER() OVER (
+# MAGIC                PARTITION BY event_id
+# MAGIC                ORDER BY ingested_at, event_time, order_id
+# MAGIC            ) AS copy
 # MAGIC     FROM bronze.app_events
 # MAGIC     WHERE event_type IN ('payment_succeeded', 'payment_failed')
+# MAGIC       AND event_id IS NOT NULL
 # MAGIC )
 # MAGIC WHERE copy = 1;
 

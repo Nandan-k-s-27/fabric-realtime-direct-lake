@@ -1,5 +1,6 @@
 # After a merge: Git -> ops-dev -> ops-test -> (approval) -> ops-prod.
 # Off until the repository variable FABRIC_ENABLED is `true`. Setup: docs/promotion.md.
+# Note: Fabric Git Integration requires a SHA-1 repository; see docs/promotion.md.
 name: Promote
 
 on:
@@ -27,10 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: dev
-    steps: &setup
+    steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.COMMIT }}
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --all-extras
       - uses: azure/login@v3
@@ -38,18 +40,12 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
-      - name: Update the stage and test it
+      - name: Update ops-dev and test it
         run: |
-          case "$STAGE" in
-            dev)
-              uv run opsdeploy sync --commit "$COMMIT"
-              uv run opsdeploy check --stage dev
-              uv run pytest -m fabric
-              ;;
-            *) uv run opsdeploy promote --to "$STAGE" --note "Commit $COMMIT" ;;
-          esac
+          uv run opsdeploy sync --commit "$COMMIT"
+          uv run opsdeploy check --stage dev
+          uv run pytest -m fabric
         env:
-          STAGE: ${{ github.job }}
           FABRIC_WORKSPACE: ops-dev
           # Set these in the environment `dev`. Without them the spike test is skipped.
           EVENTSTREAM_AUTH: entra
@@ -61,11 +57,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: test
-    steps: *setup
+    steps: &promote-stage
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --extra deploy
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Promote to stage
+        run: uv run opsdeploy promote --to "$STAGE" --note "Commit $COMMIT"
+        env:
+          STAGE: ${{ github.job }}
 
   prod:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: prod # add a required reviewer to this environment: that is the approval
-    steps: *setup
+    steps: *promote-stage

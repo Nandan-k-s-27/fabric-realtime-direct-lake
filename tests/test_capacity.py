@@ -1,4 +1,6 @@
+import argparse
 import json
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -10,12 +12,16 @@ from capacity.azure import Capacity
 class FakeAzure:
     """One capacity. Pausing and resuming takes two polls, as in Azure it takes a while."""
 
-    def __init__(self, sku="F2", state="Active"):
+    def __init__(self, sku="F2", state="Active", transient_errors=0):
         self.sku, self.state, self.next, self.calls = sku, state, [], []
+        self.transient_errors = transient_errors
 
     def handle(self, request):
         action = request.url.path.split("/capacities/fabcap")[1]
         assert request.url.params["api-version"]
+        if self.transient_errors > 0:
+            self.transient_errors -= 1
+            return httpx.Response(503, headers={"Retry-After": "1"})
         if request.method == "GET":
             if self.next:
                 self.state = self.next.pop(0)
@@ -26,7 +32,8 @@ class FakeAzure:
         if action:
             self.next = {"/suspend": ["Pausing", "Paused"], "/resume": ["Resuming", "Active"]}[action]
         else:
-            self.sku, self.next = json.loads(request.content)["sku"]["name"], ["Scaling", "Active"]
+            final = "Paused" if self.state == "Paused" else "Active"
+            self.sku, self.next = json.loads(request.content)["sku"]["name"], ["Scaling", final]
         return httpx.Response(202)
 
 
@@ -53,6 +60,18 @@ def test_each_action_waits_for_the_final_state(capacity):
     assert azure.calls == ["scale", "/suspend", "/resume"]
 
 
+def test_scaling_a_paused_capacity_waits_for_paused(capacity):
+    azure = FakeAzure(sku="F2", state="Paused")
+    client = capacity(azure)
+    client.scale("F4")
+    assert client.status() == {"sku": "F4", "state": "Paused"}
+
+
+def test_capacity_retries_transient_503(capacity):
+    azure = FakeAzure(transient_errors=2)
+    assert capacity(azure).status() == {"sku": "F2", "state": "Active"}
+
+
 def test_nothing_is_sent_when_the_state_is_already_right(capacity):
     azure = FakeAzure(state="Paused")
     capacity(azure).pause()
@@ -62,6 +81,81 @@ def test_nothing_is_sent_when_the_state_is_already_right(capacity):
 def test_a_failed_capacity_is_reported(capacity):
     with pytest.raises(RuntimeError, match="Failed"):
         capacity(FakeAzure(state="Failed")).scale("F4")
+
+
+def test_experiment_always_pauses_when_scale_fails():
+    calls = []
+
+    class BoomCapacity:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def resume(self):
+            calls.append("resume")
+
+        def scale(self, _sku):
+            calls.append("scale")
+            raise RuntimeError("scale timed out")
+
+        def pause(self):
+            calls.append("pause")
+
+        def status(self):
+            return {"sku": "F2", "state": "Paused"}
+
+    class DummyFabric:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+    with (
+        patch.object(cli, "entra_token", return_value=lambda: "tok"),
+        patch.object(cli, "Capacity", return_value=BoomCapacity()),
+        patch.object(cli, "Fabric", return_value=DummyFabric()),
+        pytest.raises(RuntimeError, match="scale timed out"),
+    ):
+        cli.experiment(argparse.Namespace(sku="F4", workspace="ops-dev", minutes=5, allow_long=False))
+    assert calls == ["resume", "scale", "pause"]
+
+
+def test_experiment_enforces_minutes_cap():
+    with pytest.raises(ValueError, match="exceeds"):
+        cli.experiment(argparse.Namespace(sku="F2", workspace="ops-dev", minutes=120, allow_long=False))
+
+
+def test_pause_with_retry_recovers_and_warns_when_exhausted(capsys):
+    attempts = 0
+
+    class Flaky:
+        def pause(self):
+            nonlocal attempts
+            attempts += 1
+            if attempts < 2:
+                raise RuntimeError("503")
+
+        def status(self):
+            return {"sku": "F2", "state": "Paused"}
+
+    assert cli._pause_with_retry(Flaky(), attempts=3, sleep=lambda _: None) == {"sku": "F2", "state": "Paused"}
+    assert attempts == 2
+
+    class Dead:
+        def pause(self):
+            raise RuntimeError("unreachable")
+
+    assert cli._pause_with_retry(Dead(), attempts=2, sleep=lambda _: None) is None
+    assert "CHECK THE AZURE PORTAL" in capsys.readouterr().err
+
+
+def test_event_delays_handles_zero_events():
+    assert workload._event_delays([]) == (0, {"p50": None, "p95": None})
+    assert workload._event_delays([{"events": 0, "p50": None, "p95": None}]) == (0, {"p50": None, "p95": None})
+    assert workload._event_delays([{"events": 12, "p50": 1.234, "p95": 4.567}]) == (12, {"p50": 1.23, "p95": 4.57})
 
 
 def test_the_workload_asks_twenty_queries_and_separates_cold_from_warm():

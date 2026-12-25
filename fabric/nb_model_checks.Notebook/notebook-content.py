@@ -56,6 +56,7 @@ expected = ""
 import json
 from decimal import Decimal
 
+import pandas as pd
 import sempy.fabric as fabric
 import sempy_labs as labs
 import sempy_labs._icons as icons
@@ -117,16 +118,30 @@ if expected:
     known = json.loads(expected)
     for name, expression in QUERIES.items():
         answer = ask(expression)
+        if pd.isna(answer):
+            problems.append(f"DAX {name}: expected {known[name]}, found blank")
+            continue
         # Rates are rounded to 4 or 6 decimals in the manifest.
         if abs(Decimal(str(answer)) - Decimal(str(known[name]))) > Decimal("0.001"):
             problems.append(f"DAX {name}: expected {known[name]}, found {answer}")
     rows = fabric.evaluate_dax(MODEL, """
         EVALUATE SUMMARIZECOLUMNS(Store[City], 'Date'[Month], "net", [Net Revenue])""")
-    found = {f"{city}|{month}": round(float(net), 2) for city, month, net in rows.itertuples(index=False)}
-    wanted = {k: float(v) for k, v in known["net_revenue_by_city_month"].items()}
+    found = {
+        f"{city}|{month}": Decimal(str(net)).quantize(Decimal("0.01"))
+        for city, month, net in rows.itertuples(index=False)
+        if not pd.isna(net)
+    }
+    wanted = {k: Decimal(v).quantize(Decimal("0.01")) for k, v in known["net_revenue_by_city_month"].items()}
     # A city and month without completed orders is 0 in the model and absent in the manifest.
     if {k: v for k, v in found.items() if v} != wanted:
         problems.append("DAX net revenue by city and month differs from the generator")
+
+# DirectQuery smoke test: refresh_semantic_model only updates Direct Lake framing.
+for live_table in ("Live Payments", "Live Silent Stores"):
+    try:
+        fabric.evaluate_dax(MODEL, f"EVALUATE TOPN(1, '{live_table}')")
+    except Exception as error:
+        problems.append(f"DirectQuery {live_table}: {error}")
 
 # METADATA ********************
 
@@ -143,11 +158,15 @@ if expected:
 
 # CELL ********************
 
-import pandas as pd
-
-for measure in ("[Completed Orders]", "[Payment Attempts]"):
+for measure in ("[Completed Orders]", "[Payment Attempts]", "[Net Revenue]", "[Item Sales]", "[Live Attempts]"):
     seen = ask(measure, role="City Manager")
     if not pd.isna(seen):
+        problems.append(f"RLS: {measure} shows {seen} to a user without any city")
+
+# Live count measures add 0 so cards never show blank; under zero-city RLS they must be 0 or blank.
+for measure in ("[Pairs In Breach]", "[Silent Store Count]"):
+    seen = ask(measure, role="City Manager")
+    if not (pd.isna(seen) or seen == 0):
         problems.append(f"RLS: {measure} shows {seen} to a user without any city")
 
 if problems:

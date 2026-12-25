@@ -12,6 +12,24 @@
   "visual": {
     "visualType": "tableEx",
     "query": {
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Live Payments"
+                  }
+                },
+                "Property": "Live Failure %"
+              }
+            },
+            "direction": "Descending"
+          }
+        ],
+        "isDefaultSort": false
+      },
       "queryState": {
         "Values": {
           "projections": [

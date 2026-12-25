@@ -9,7 +9,7 @@
 
 | Alert | Rule | Look first at |
 |---|---|---|
-| Payment failure rate is high | City and provider: 30 or more attempts in 5 minutes, above 10% failed, and confidently above 6% | One provider in every city, or one city with every provider? |
+| Payment failure rate is high | City and provider: 30 or more attempts in 5 minutes, exceeding the per-provider baseline from `ProviderFailureBaseline()` (or fallback >10% / lower Wilson bound >6% during cold start) | One provider in every city, or one city with every provider? |
 | A store stopped receiving orders | No order for 15 minutes where 7 or more were expected | One store, or a whole city? |
 | Pipeline: minutes since newest event | More than 2 minutes | Eventstream metrics, then ingestion failures |
 | Pipeline: rejected share | Above 1% in 10 minutes | `AppEventsRejected`, by reason |
@@ -24,11 +24,15 @@ Two signals have no Activator rule:
 ### Payment failures
 
 ```kusto
-// Is it one provider or one city?
+// Compare current failures against each provider's learned baseline (and cold-start fallback).
 PaymentFailureStatus()
 | summarize attempts = sum(attempts), failures = sum(failures) by provider   // then: by city
 | extend rate = round(todouble(failures) / attempts, 3)
 | order by rate desc
+
+// Inspect learned per-provider baseline vs fallback source.
+ProviderFailureBaseline()
+| project provider, baseline_rate, baseline_source
 
 // When did it start?
 PaymentsPerMinute
@@ -52,7 +56,7 @@ The rule sends one message when the breach starts. It fires again only after the
 PipelineHealth()
 .show ingestion failures | where FailedOn > ago(1h) | project FailedOn, Table, ErrorCode, Details
 AppEventsRejected | where ingested_at > ago(1h) | summarize count() by reason
-RawIsAccountedFor()     // correct only in the first 7 days: raw messages are deleted after that
+RawIsAccountedFor()     // defaults to recent lookback; raw messages are deleted after 7 days
 ```
 
 A message that is not valid JSON never reaches `AppEventsRaw`. It appears only in the ingestion failures.
@@ -73,15 +77,17 @@ The message names the check and the number of bad rows. "Every order is in Silve
 
 Start the trial only when the local tests pass. It lasts 60 days, and it may be F4 rather than F64.
 
-1. **Workspaces.** Create `ops-dev`, `ops-test` and `ops-prod` on the trial capacity:
+> **SHA-1 requirement:** Fabric Git Integration requires a **SHA-1** repository. If `git rev-parse --show-object-format` outputs `sha256`, recreate the repo as SHA-1 or use `opsdeploy release` instead (see [promotion.md](promotion.md#git-hash-format-constraint-sha-1-vs-sha-256)).
+
+1. **Workspaces.** Create `ops-dev`, `ops-test` and `ops-prod` on the trial capacity (bash syntax; on PowerShell run `fab mkdir` once per stage):
    ```bash
    fab auth login
    for s in dev test prod; do fab mkdir "ops-$s.Workspace" -P capacityName=<trial capacity>; done
    ```
-2. **Azure.** Deploy [`deploy/azure.bicep`](../deploy/azure.bicep). The shortcut's identity may be a service principal or the workspace identity.
+2. **Azure.** Deploy [`deploy/azure.bicep`](../deploy/azure.bicep). Pass `budgetStart` (e.g. `2027-01-01`) and `budgetEmail` when setting `capacityName`. The shortcut's identity may be a service principal or the workspace identity.
 3. **ADLS connection.** In Fabric, *Manage connections*: create an ADLS Gen2 connection with that identity. Note its id.
 4. **History.** `opsgen history --days 90`, then `opsgen upload --account <name>`. Keep `out/history/manifest.json`: it holds the right answers.
-5. **Your values.** In `fabric/lh_core.Lakehouse/shortcuts.metadata.json`, replace `REPLACE-ACCOUNT` and the connection id `11111111-…`. Replace the recipient `ops-alerts@example.com` in `ReflexEntities.json`. Commit.
+5. **Your values.** Record per-stage values in `fabric/vl_ops.VariableLibrary/valueSets/{dev,test,prod}.json` (non-secrets only). In `fabric/lh_core.Lakehouse/shortcuts.metadata.json`, replace `REPLACE-ACCOUNT` and the connection id `11111111-…`. Replace the recipient `ops-alerts@example.com` in `ReflexEntities.json`. If using `opsdeploy release`, mirror the same values in `deploy/parameter.yml`. Commit.
 6. **Git.** Connect `ops-dev` to the repository, branch `main`, folder `fabric`. Update from Git.
 7. **Model parameters.** Put dev's workspace id, lakehouse id and Eventhouse query URI into `expressions.tmdl` and commit. They are not secrets.
 8. **Live events.** Open the custom endpoint of `es_app_events`, tab Kafka, and set:

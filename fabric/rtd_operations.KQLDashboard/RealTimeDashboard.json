@@ -271,7 +271,7 @@
         "kind": "inline",
         "dataSourceId": "008f55b1-397b-5d1f-82cb-a112bb263725"
       },
-      "text": "PaymentsPerMinute\n| where minute between (_startTime .. _endTime)\n| summarize attempts = sum(attempts), failures = sum(failures) by bin(minute, 1m), provider\n| project minute, provider, failure_rate = todouble(failures) / attempts\n| order by minute asc",
+      "text": "PaymentsPerMinute\n| where minute between (_startTime .. _endTime)\n| summarize attempts = sum(attempts), failures = sum(failures) by bin(minute, 1m), provider\n| project minute, provider, failure_rate = iff(attempts == 0, real(null), todouble(failures) / attempts)\n| order by minute asc",
       "id": "1dc86dd0-1e2d-5b63-8068-330875fc7260",
       "usedVariables": [
         "_startTime",

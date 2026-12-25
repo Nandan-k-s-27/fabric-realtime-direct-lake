@@ -11,6 +11,7 @@ from generator.batch import batch_truth, write_files
 from generator.events import Faults, messages, stream_truth
 from generator.simulation import (
     CITIES,
+    IST,
     PROVIDERS,
     SilentStore,
     Spike,
@@ -25,6 +26,10 @@ TOPIC = os.environ.get("EVENTSTREAM_TOPIC", "app-events")  # Fabric makes up its
 
 def history(args) -> dict:
     """Batch files, the matching events as JSON lines, and a manifest with the expected totals."""
+    if args.days <= 0:
+        raise ValueError(f"--days must be positive, got {args.days}")
+    if args.customers < 0:
+        raise ValueError(f"--customers must be non-negative, got {args.customers}")
     world = World(args.seed, args.customers)
     first = args.first_day or business_date(datetime.now(UTC)) - timedelta(days=args.days)
     orders = simulate_history(world, first, args.days)
@@ -32,10 +37,12 @@ def history(args) -> dict:
     if (out / "landing").exists():
         raise SystemExit(f"{out / 'landing'} already exists; choose another --out or remove it")
     write_files(orders, world, out / "landing", first, args.days, args.defects)
-    start = min(o.placed_at for o in orders)
-    end = datetime.combine(first + timedelta(days=args.days), datetime.min.time(), UTC) - timedelta(hours=5.5)
+    day_start = datetime(first.year, first.month, first.day, tzinfo=IST).astimezone(UTC)
+    start = min((o.placed_at for o in orders), default=day_start)
+    end = day_start + timedelta(days=args.days)
     sent = messages(orders, start, end, _faults(args), args.seed)
-    (out / "events.jsonl").write_bytes(b"\n".join(m.body for m in sent) + b"\n")
+    payload = b"\n".join(m.body for m in sent) + b"\n" if sent else b""
+    (out / "events.jsonl").write_bytes(payload)
     last = first + timedelta(days=args.days - 1)
     manifest = {
         "seed": args.seed,
@@ -50,19 +57,32 @@ def history(args) -> dict:
 
 def live(args) -> dict:
     """Streams events in real time, optionally with a payment spike and a silent store."""
+    if args.minutes <= 0:
+        raise ValueError(f"--minutes must be positive, got {args.minutes}")
+    if args.rate <= 0:
+        raise ValueError(f"--rate must be positive, got {args.rate}")
+    world = World(args.seed, args.customers)
+    faults = _faults(args)
     start = datetime.now(UTC)
     end = start + timedelta(minutes=args.minutes)
     spike = silent = None
+    if (args.spike or args.silent_store) and not (0 <= args.fault_after < args.minutes):
+        raise ValueError(f"--fault-after must be in [0, {args.minutes}), got {args.fault_after}")
     if args.spike:
         city, _, provider = args.spike.partition("/")
         if city not in CITIES or provider not in PROVIDERS:
-            raise SystemExit(f"--spike takes CITY/PROVIDER from {list(CITIES)} and {list(PROVIDERS)}")
+            raise ValueError(f"--spike takes CITY/PROVIDER from {list(CITIES)} and {list(PROVIDERS)}")
+        if args.spike_minutes <= 0:
+            raise ValueError(f"--spike-minutes must be positive, got {args.spike_minutes}")
         begin = start + timedelta(minutes=args.fault_after)
         spike = Spike(city, provider, begin, begin + timedelta(minutes=args.spike_minutes))
     if args.silent_store:
+        valid_stores = {s.store_id for s in world.stores}
+        if args.silent_store not in valid_stores:
+            raise ValueError(f"--silent-store must be one of {sorted(valid_stores)}, got {args.silent_store!r}")
         silent = SilentStore(args.silent_store, start + timedelta(minutes=args.fault_after))
-    orders = simulate_live(World(args.seed, args.customers), start, end, args.rate, spike, silent)
-    sent = messages(orders, start, end, _faults(args), args.seed)
+    orders = simulate_live(world, start, end, args.rate, spike, silent)
+    sent = messages(orders, start, end, faults, args.seed)
     truth = stream_truth(sent)
     print(json.dumps({"sending": truth, "spike_starts": spike and spike.start.isoformat()}), flush=True)
     return truth | sinks.send(sent, args.topic)
@@ -73,9 +93,22 @@ def replay(args) -> dict:
     from generator.events import Message
 
     now = datetime.now(UTC)
+    batch = []
     with open(args.file, "rb") as lines:
-        batch = (Message(now, json.loads(x).get("order_id", ""), x.rstrip(), "") for x in lines)
-        return sinks.send(batch, args.topic, realtime=False)
+        for line_no, raw in enumerate(lines, start=1):
+            body = raw.strip()
+            if not body:
+                continue
+            try:
+                record = json.loads(body)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{args.file}:{line_no}: invalid JSON: {exc}") from exc
+            if not isinstance(record, dict):
+                raise ValueError(f"{args.file}:{line_no}: expected JSON object")
+            order_id = record.get("order_id")
+            key = str(order_id) if order_id is not None else ""
+            batch.append(Message(now, key, body, ""))
+    return sinks.send(batch, args.topic, realtime=False)
 
 
 def upload(args) -> dict:
@@ -126,7 +159,10 @@ def main() -> None:
     u.set_defaults(run=upload)
 
     args = p.parse_args()
-    print(json.dumps(args.run(args), indent=2))
+    try:
+        print(json.dumps(args.run(args), indent=2))
+    except (ValueError, RuntimeError) as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 if __name__ == "__main__":

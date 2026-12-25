@@ -230,3 +230,70 @@ def test_report_pages_do_not_overlap():
                     or b["y"] + b["height"] <= a["y"]
                 )
                 assert apart, f"{page}: visuals overlap at {a} and {b}"
+
+
+def test_variable_library_is_consistent_and_has_no_secrets():
+    from deploy.cli import STAGES
+
+    vl = FABRIC / "vl_ops.VariableLibrary"
+    settings = load(vl / "settings.json")
+    variables = load(vl / "variables.json")["variables"]
+    known = {v["name"] for v in variables}
+    value_sets = sorted(p for p in (vl / "valueSets").glob("*.json"))
+
+    assert settings["valueSetsOrder"] == list(STAGES)
+    assert sorted(p.stem for p in value_sets) == sorted(STAGES)
+
+    for path in value_sets:
+        doc = load(path)
+        assert doc["name"] == path.stem
+        for override in doc["variableOverrides"]:
+            assert override["name"] in known, f"{path.name}: unknown variable {override['name']}"
+
+    for path in vl.rglob("*"):
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            for forbidden in ("SharedAccessKey", "AccountKey=", "clientSecret", "password"):
+                assert forbidden.lower() not in text.lower(), f"{path.name}: contains {forbidden}"
+
+
+def _split_top_level(text: str) -> list[str]:
+    parts, buf, depth = [], [], 0
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append("".join(buf).strip())
+            buf = []
+            continue
+        buf.append(ch)
+    if buf:
+        parts.append("".join(buf).strip())
+    return [p for p in parts if p]
+
+
+def _kql_projected_columns(kql_text: str, function_name: str) -> set[str]:
+    match = re.search(rf"\b{function_name}\s*\((.*?)\)\s*\{{(.*?)\n\}}", kql_text, re.S)
+    assert match, f"missing KQL function {function_name}"
+    project = re.findall(r"\|\s*project\s+([^|}]+)", match.group(2))
+    assert project, f"no project clause in {function_name}"
+    columns = set()
+    for token in _split_top_level(project[-1]):
+        columns.add(token.split("=", 1)[0].strip() if "=" in token else token)
+    return columns
+
+
+def test_live_model_columns_match_kql_output(tables):
+    kql_text = (ROOT / "kql" / "05_operations.kql").read_text(encoding="utf-8")
+    mapping = {
+        "Live Payments": "PaymentFailureStatus",
+        "Live Silent Stores": "StoreStatus",
+    }
+    for table_name, fn_name in mapping.items():
+        projected = _kql_projected_columns(kql_text, fn_name)
+        for col in tables[table_name].columns.values():
+            assert col["sourceColumn"] in projected, (
+                f"{table_name}.{col['sourceColumn']} not projected by {fn_name} ({sorted(projected)})"
+            )

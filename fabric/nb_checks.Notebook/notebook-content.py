@@ -65,7 +65,8 @@ CHECKS = {
     "payments to store": resolves("gold.fact_payments", "gold.dim_store", "store_key"),
     "payments to date": resolves("gold.fact_payments", "gold.dim_date", "date_key"),
     "every order is in Silver or quarantine": """
-        SELECT ABS((SELECT COUNT(DISTINCT order_id) FROM bronze.orders)
+        SELECT ABS((SELECT COUNT(DISTINCT TRY_CAST(order_id AS BIGINT))
+                         + COUNT_IF(TRY_CAST(order_id AS BIGINT) IS NULL) FROM bronze.orders)
                  - (SELECT COUNT(*) FROM silver.orders) - (SELECT COUNT(*) FROM quarantine.orders))""",
     "Gold keeps every Silver order": """
         SELECT ABS((SELECT COUNT(*) FROM silver.orders) - (SELECT COUNT(*) FROM gold.fact_orders))""",
@@ -77,8 +78,11 @@ CHECKS = {
             HAVING SUM(i.gross_amount) <> o.order_amount + o.discount_amount)""",
     "completed orders have a delivery time": """
         SELECT COUNT(*) FROM gold.fact_orders WHERE is_completed AND (delivery_minutes IS NULL OR delivery_minutes <= 0)""",
+    "completed orders have promised minutes": """
+        SELECT COUNT(*) FROM silver.orders WHERE status IN ('delivered', 'refunded') AND promised_minutes IS NULL""",
     "refund is not more than the order": """
-        SELECT COUNT(*) FROM gold.fact_orders WHERE refund_amount > order_amount OR refund_amount < 0""",
+        SELECT COUNT(*) FROM gold.fact_orders
+        WHERE refund_amount IS NULL OR refund_amount > order_amount OR refund_amount < 0""",
     "quarantine below 1 percent": """
         SELECT IF((SELECT COUNT(*) FROM quarantine.orders) > 0.01 * (SELECT COUNT(*) FROM silver.orders_typed), 1, 0)""",
 }

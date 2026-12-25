@@ -1,14 +1,17 @@
 """The deployment client against a fake Fabric: order of calls, waiting, and refusing to continue."""
 
 import argparse
+import email.utils
 import json
 import re
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import httpx
 import pytest
 
 from deploy import cli
-from deploy.fabric import URL, Fabric, FabricError
+from deploy.fabric import URL, Fabric, FabricError, _append_path, _retry_after
 
 
 class FakeFabric:
@@ -21,7 +24,10 @@ class FakeFabric:
         path = str(request.url).removeprefix(URL + "/")
         body = json.loads(request.content) if request.content else None
         self.calls.append((request.method, path, body))
-        queue = self.answers[request.method, path]
+        entry = self.answers[request.method, path]
+        if callable(entry):
+            return entry(request)
+        queue = entry
         status, headers, answer = queue.pop(0) if len(queue) > 1 else queue[0]
         return httpx.Response(status, headers=headers, json=answer)
 
@@ -30,6 +36,9 @@ class FakeFabric:
 
     def posts(self):
         return [(path, body) for method, path, body in self.calls if method == "POST"]
+
+    def patches(self):
+        return [(path, body) for method, path, body in self.calls if method == "PATCH"]
 
 
 def ok(body):
@@ -44,6 +53,15 @@ WORKSPACES = ok({"value": [{"id": f"w-{s}", "displayName": f"ops-{s}"} for s in 
 NOTEBOOKS = ("nb_silver", "nb_gold", "nb_checks", "nb_model_checks")
 
 
+def vl_answers(stage):
+    return {
+        ("GET", f"workspaces/w-{stage}/items?type=VariableLibrary"): ok(
+            {"value": [{"id": f"vl-{stage}", "displayName": "vl_ops"}]}
+        ),
+        ("PATCH", f"workspaces/w-{stage}/VariableLibraries/vl-{stage}"): ok({}),
+    }
+
+
 def pipeline_answers(stage, statuses=("Completed",) * 4):
     answers = {
         ("GET", "workspaces"): WORKSPACES,
@@ -56,7 +74,7 @@ def pipeline_answers(stage, statuses=("Completed",) * 4):
         ("GET", f"workspaces/w-{stage}/items?type=Notebook"): ok(
             {"value": [{"id": n, "displayName": n} for n in NOTEBOOKS]}
         ),
-    }
+    } | vl_answers(stage)
     for name, status in zip(NOTEBOOKS, statuses, strict=True):
         path = f"workspaces/w-{stage}/notebooks/{name}/jobs/execute/instances?beta=false"
         answers["POST", path] = accepted(f"jobs/{name}")
@@ -69,18 +87,28 @@ def promote(fake, to="test", **more):
     cli.promote(fake.client(), argparse.Namespace(**options))
 
 
-def test_promotion_deploys_then_applies_definitions_then_tests():
+def test_promotion_deploys_activates_variables_then_runs_checks():
     fake = FakeFabric(pipeline_answers("test"))
     promote(fake)
     deploy, *jobs = fake.posts()
     assert deploy[1] == {"sourceStageId": "s-dev", "targetStageId": "s-test", "note": "PR 12"}
     assert [path.split("/")[3] for path, _ in jobs] == list(NOTEBOOKS)
+    assert fake.patches() == [
+        ("workspaces/w-test/VariableLibraries/vl-test", {"properties": {"activeValueSetName": "test"}})
+    ]
+    # Variable library activation must happen before the first notebook executes.
+    patch_idx = next(i for i, (m, _, _) in enumerate(fake.calls) if m == "PATCH")
+    first_nb_idx = next(i for i, (m, p, _) in enumerate(fake.calls) if m == "POST" and "/notebooks/" in p)
+    assert patch_idx < first_nb_idx
 
 
 def test_prod_receives_what_was_tested_not_dev():
     fake = FakeFabric(pipeline_answers("prod"))
     promote(fake, "prod")
     assert fake.posts()[0][1]["sourceStageId"] == "s-test"
+    assert fake.patches() == [
+        ("workspaces/w-prod/VariableLibraries/vl-prod", {"properties": {"activeValueSetName": "prod"}})
+    ]
 
 
 @pytest.mark.parametrize("status", ["Failed", "Cancelled", "Deduped"])
@@ -98,6 +126,7 @@ def test_a_failed_deployment_runs_nothing():
     with pytest.raises(FabricError, match="rule is broken"):
         promote(fake)
     assert len(fake.posts()) == 1
+    assert fake.patches() == []
 
 
 def test_the_manifest_reaches_the_checks(tmp_path):
@@ -111,31 +140,47 @@ def test_the_manifest_reaches_the_checks(tmp_path):
     assert checks["check_freshness"] is False
 
 
-def git_answers(changes=(), head="a" * 40, remote="b" * 40):
+def test_overlapping_manifest_keys_are_rejected(tmp_path):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"batch": {"orders": 5}, "events": {"orders": 6}}))
+    with pytest.raises(FabricError, match="share keys"):
+        cli._expected_from_manifest(str(manifest))
+
+
+SHA_A, SHA_B, SHA_C = "a" * 64, "b" * 64, "c" * 64
+
+
+def git_answers(changes=(), head=SHA_A, remote=SHA_B):
     status = {"workspaceHead": head, "remoteCommitHash": remote, "changes": list(changes)}
     return {
         ("GET", "workspaces"): WORKSPACES,
         ("GET", "workspaces/w-dev/git/status"): ok(status),
         ("POST", "workspaces/w-dev/git/updateFromGit"): ok(None),
-    }
+    } | vl_answers("dev")
 
 
 def sync(fake, commit=None):
     cli.sync(fake.client(), argparse.Namespace(commit=commit))
 
 
-def test_sync_updates_dev_to_the_merged_commit():
+def test_sync_updates_dev_to_the_merged_commit_and_activates_variables():
     incoming = {"itemMetadata": {"displayName": "nb_gold"}, "remoteChange": "Modified", "workspaceChange": "None"}
     fake = FakeFabric(git_answers([incoming]))
-    sync(fake, "b" * 40)
+    sync(fake, SHA_B)
     [(_, body)] = fake.posts()
-    assert (body["workspaceHead"], body["remoteCommitHash"]) == ("a" * 40, "b" * 40)
+    assert (body["workspaceHead"], body["remoteCommitHash"]) == (SHA_A, SHA_B)
+    assert fake.patches() == [
+        ("workspaces/w-dev/VariableLibraries/vl-dev", {"properties": {"activeValueSetName": "dev"}})
+    ]
 
 
 def test_sync_does_nothing_when_up_to_date():
-    fake = FakeFabric(git_answers(head="b" * 40))
+    fake = FakeFabric(git_answers(head=SHA_B))
     sync(fake)
     assert fake.posts() == []
+    assert fake.patches() == [
+        ("workspaces/w-dev/VariableLibraries/vl-dev", {"properties": {"activeValueSetName": "dev"}})
+    ]
 
 
 def test_sync_never_overwrites_uncommitted_work():
@@ -149,7 +194,39 @@ def test_sync_never_overwrites_uncommitted_work():
 def test_sync_refuses_another_commit():
     fake = FakeFabric(git_answers())
     with pytest.raises(FabricError, match="not at the merged commit"):
-        sync(fake, "c" * 40)
+        sync(fake, SHA_C)
+
+
+def test_sync_async_git_status_appends_result_preserving_query():
+    status = {"workspaceHead": SHA_A, "remoteCommitHash": SHA_B, "changes": []}
+    answers = {
+        ("GET", "workspaces"): WORKSPACES,
+        ("GET", "workspaces/w-dev/git/status"): accepted("operations/git1?api-version=1"),
+        ("GET", "operations/git1?api-version=1"): ok({"status": "Succeeded"}),
+        ("GET", "operations/git1/result?api-version=1"): ok(status),
+        ("POST", "workspaces/w-dev/git/updateFromGit"): ok(None),
+    } | vl_answers("dev")
+    fake = FakeFabric(answers)
+    sync(fake, SHA_B)
+    assert fake.posts()[0][1]["remoteCommitHash"] == SHA_B
+
+
+def test_sync_async_git_status_failure_raises_without_reading_result():
+    answers = {
+        ("GET", "workspaces"): WORKSPACES,
+        ("GET", "workspaces/w-dev/git/status"): accepted("operations/git1"),
+        ("GET", "operations/git1"): ok({"status": "Failed", "error": {"message": "sha256 unsupported"}}),
+    }
+    fake = FakeFabric(answers)
+    with pytest.raises(FabricError, match="sha256 unsupported"):
+        sync(fake)
+    assert not any(p.endswith("/result") for _, p, _ in fake.calls)
+
+
+def test_set_active_value_set_fails_when_missing():
+    fake = FakeFabric({("GET", "workspaces/w-dev/items?type=VariableLibrary"): ok({"value": []})})
+    with pytest.raises(FabricError, match="vl_ops"):
+        fake.client().set_active_value_set("w-dev", value_set="dev")
 
 
 def test_the_client_waits_when_throttled_and_follows_pages():
@@ -166,16 +243,146 @@ def test_the_client_waits_when_throttled_and_follows_pages():
     assert fake.slept == [7]
 
 
-@pytest.mark.parametrize("stage", ["test", "prod"])
+def test_the_client_follows_continuation_token_and_retries_503():
+    fake = FakeFabric(
+        {
+            ("GET", "workspaces"): [
+                (503, {}, None),
+                (200, {}, {"value": [{"id": 1}], "continuationToken": "tok1"}),
+            ],
+            ("GET", "workspaces?continuationToken=tok1"): ok({"value": [{"id": 2}]}),
+        }
+    )
+    assert [w["id"] for w in fake.client().pages("workspaces")] == [1, 2]
+    assert fake.slept == [1]
+
+
+def test_the_client_stops_retrying_after_six_429s_without_trailing_sleep():
+    fake = FakeFabric({("GET", "workspaces"): [(429, {"Retry-After": "3"}, None)]})
+    with pytest.raises(FabricError, match="429"):
+        fake.client().call("GET", "workspaces")
+    assert len(fake.calls) == 6
+    assert fake.slept == [3, 3, 3, 3, 3]
+
+
+def test_the_client_retries_transport_error():
+    seen = 0
+
+    def handle(_request):
+        nonlocal seen
+        seen += 1
+        if seen == 1:
+            raise httpx.ConnectError("boom")
+        return httpx.Response(200, json={"value": []})
+
+    slept = []
+    client = Fabric(lambda: "token", httpx.MockTransport(handle), slept.append)
+    assert client.pages("workspaces") == []
+    assert slept == [1]
+
+
+def test_the_client_refuses_untrusted_redirect_host():
+    fake = FakeFabric({})
+    with pytest.raises(FabricError, match="untrusted URL"):
+        fake.client().call("GET", "https://evil.example.com/steal")
+
+
+def test_job_handles_direct_200_and_missing_location_on_202():
+    fake_200 = FakeFabric({("POST", "job/run"): ok({"status": "Completed"})})
+    assert fake_200.client().job("job/run")["status"] == "Completed"
+
+    fake_202 = FakeFabric({("POST", "job/run"): [(202, {}, None)]})
+    with pytest.raises(FabricError, match="missing Location"):
+        fake_202.client().job("job/run")
+
+
+def test_retry_after_handles_http_date_and_clamping():
+    future = email.utils.format_datetime(datetime.now(UTC) + timedelta(seconds=12), usegmt=True)
+    assert 1 <= _retry_after(future, default=10, cap=60) <= 13
+    assert _retry_after("0", default=10, cap=60) == 1
+    assert _retry_after("999", default=10, cap=60) == 60
+    assert _retry_after("not-a-date", default=10, cap=60) == 10
+    assert _append_path("https://api.fabric.microsoft.com/v1/op?x=1", "result") == (
+        "https://api.fabric.microsoft.com/v1/op/result?x=1"
+    )
+
+
+def test_release_bootstraps_shortcuts_on_second_pass_when_kql_db_missing():
+    fake = FakeFabric(
+        {
+            ("GET", "workspaces"): WORKSPACES,
+            ("GET", "workspaces/w-dev/items?type=KQLDatabase"): ok({"value": []}),
+        }
+    )
+    passes = []
+    with (
+        patch("azure.identity.DefaultAzureCredential"),
+        patch("fabric_cicd.FabricWorkspace"),
+        patch.object(
+            cli, "_publish_items", side_effect=lambda _t, *, publish_shortcuts: passes.append(publish_shortcuts)
+        ),
+    ):
+        cli.release(fake.client(), argparse.Namespace(stage="dev"))
+    assert passes == [False, True]
+
+
+def test_release_runs_single_pass_when_kql_db_exists():
+    fake = FakeFabric(
+        {
+            ("GET", "workspaces"): WORKSPACES,
+            ("GET", "workspaces/w-prod/items?type=KQLDatabase"): ok(
+                {"value": [{"id": "db-1", "displayName": "eh_ops"}]}
+            ),
+        }
+    )
+    passes = []
+    with (
+        patch("azure.identity.DefaultAzureCredential"),
+        patch("fabric_cicd.FabricWorkspace"),
+        patch.object(
+            cli, "_publish_items", side_effect=lambda _t, *, publish_shortcuts: passes.append(publish_shortcuts)
+        ),
+    ):
+        cli.release(fake.client(), argparse.Namespace(stage="prod"))
+    assert passes == [True]
+
+
+@pytest.mark.parametrize("stage", ["dev", "test", "prod"])
 def test_the_fabric_cicd_parameters_are_valid_and_match_the_model(stage):
     pytest.importorskip("fabric_cicd")
     import yaml
     from fabric_cicd._parameter._utils import validate_parameter_file
+    from fabric_cicd.fabric_workspace import FabricWorkspace
 
     path = cli.ROOT / "deploy" / "parameter.yml"
-    assert validate_parameter_file(str(cli.ROOT / "fabric"), ["SemanticModel"], stage, parameter_file_path=str(path))
+    assert validate_parameter_file(
+        str(cli.ROOT / "fabric"),
+        ["SemanticModel", "Lakehouse", "Reflex"],
+        stage,
+        parameter_file_path=str(path),
+    )
     expressions = cli.ROOT / "fabric/sm_operations.SemanticModel/definition/expressions.tmdl"
     text = expressions.read_text(encoding="utf-8")
-    rules = yaml.safe_load(path.read_text(encoding="utf-8"))["find_replace"]
+    all_rules = yaml.safe_load(path.read_text(encoding="utf-8"))["find_replace"]
+    rules = [r for r in all_rules if r.get("item_type") == "SemanticModel"]
     found = {re.search(r["find_value"], text)[0].split()[1] for r in rules}
     assert found == set(re.findall(r"^expression (\w+) = \"", text, re.M))
+
+    # Exercise actual replacement logic (not just schema validation) with fake resolved workspace/item values.
+    ws = object.__new__(FabricWorkspace)
+    ws.workspace_id = "11111111-aaaa-bbbb-cccc-222222222222"
+    ws.repository_directory = cli.ROOT / "fabric"
+    ws.environment = stage
+    ws.bulk_publish_enabled = False
+    ws.environment_parameter = {"find_replace": rules}
+    ws.workspace_items = {
+        "Lakehouse": {"lh_core": {"id": "lh-guid-123"}},
+        "Eventhouse": {"eh_ops": {"queryserviceuri": "https://eh.kusto.fabric.microsoft.com"}},
+    }
+    ws._refresh_deployed_items = lambda: None
+    file_obj = type("F", (), {"contents": text, "file_path": expressions})()
+    item_obj = type("I", (), {"type": "SemanticModel", "name": "sm_operations"})()
+    replaced = ws._replace_parameters(file_obj, item_obj)
+    assert f'expression WorkspaceId = "{ws.workspace_id}"' in replaced
+    assert 'expression LakehouseId = "lh-guid-123"' in replaced
+    assert 'expression EventhouseUri = "https://eh.kusto.fabric.microsoft.com"' in replaced

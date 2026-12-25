@@ -1,6 +1,7 @@
 """Projects orders onto the live event stream, with faults that can be switched on one by one."""
 
 import json
+import math
 import random
 import uuid
 from collections.abc import Iterable, Iterator
@@ -29,6 +30,13 @@ class Faults:
     duplicates: float = 0.0
     late: float = 0.0
     missing_fields: float = 0.0
+
+    def __post_init__(self) -> None:
+        values = (self.duplicates, self.late, self.missing_fields)
+        if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in values):
+            raise ValueError(f"Fault shares must be finite numbers in [0, 1], got {values}")
+        if sum(values) > 1.0:
+            raise ValueError(f"Fault shares must sum to at most 1.0, got {sum(values):.4f}")
 
 
 @dataclass(frozen=True)

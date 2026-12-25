@@ -12,11 +12,49 @@ from local.activator import Activator
 from local.kusto import KQL
 from local.lakehouse import FABRIC
 
-pytestmark = pytest.mark.kusto
-
 START = datetime(2026, 10, 1, 12, tzinfo=UTC)
 MINUTE = timedelta(minutes=1)
+HOUR = timedelta(hours=1)
 FAULTS = Faults(duplicates=0.02, late=0.02, missing_fields=0.01)
+
+
+def _ingest_payment_bucket(kusto, at: datetime, city: str, provider: str, attempts: int, failures: int, tag: str):
+    """Writes synthetic payment attempts at `at` directly to AppEventsRaw."""
+    rows = []
+    stamp = at.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    for n in range(attempts):
+        rows.append(
+            json.dumps(
+                {
+                    "event_id": f"{tag}-{city}-{provider}-{n}",
+                    "event_type": "payment_failed" if n < failures else "payment_succeeded",
+                    "event_time": stamp,
+                    "order_id": f"ord-{tag}-{n}",
+                    "store_id": "S001",
+                    "city": city,
+                    "provider": provider,
+                    "amount": 100.0,
+                }
+            ).encode()
+        )
+    kusto.ingest(rows)
+
+
+def test_database_schema_matches_kql_folder():
+    """Offline guard so edits to kql/*.kql cannot silently drift from DatabaseSchema.kql."""
+    item = FABRIC / "eh_ops.Eventhouse/.children/eh_ops.KQLDatabase/DatabaseSchema.kql"
+    actual_lines = [
+        line
+        for line in item.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("// First version")
+    ]
+    expected_lines = [
+        line
+        for path in sorted(KQL.glob("*.kql"))
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert actual_lines == expected_lines
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +89,7 @@ def calm(new_database, world):
 
 
 @on_calm
+@pytest.mark.kusto
 def test_every_raw_message_is_parsed_or_rejected(calm):
     kusto, truth, _ = calm
     row = kusto.query("RawIsAccountedFor()")[0]
@@ -59,6 +98,7 @@ def test_every_raw_message_is_parsed_or_rejected(calm):
 
 
 @on_calm
+@pytest.mark.kusto
 def test_views_count_each_event_once(calm):
     kusto, truth, _ = calm
     assert truth["duplicates"] > 0
@@ -69,10 +109,12 @@ def test_views_count_each_event_once(calm):
 
 
 @on_calm
+@pytest.mark.kusto
 def test_normal_trade_raises_no_alert(calm):
     assert calm[2] == []
 
 
+@pytest.mark.kusto
 def test_spike_raises_exactly_one_alert_within_five_minutes(new_database, world):
     spike = Spike("Bengaluru", "upi_fast", START + 5 * MINUTE, START + 10 * MINUTE)
     _, alerts = replay(new_database("spike"), world, 16, spike=spike)
@@ -80,6 +122,7 @@ def test_spike_raises_exactly_one_alert_within_five_minutes(new_database, world)
     assert MINUTE <= alerts[0][0] - spike.start <= 5 * MINUTE
 
 
+@pytest.mark.kusto
 def test_silent_store_raises_exactly_one_alert(new_database, world):
     silent = SilentStore("S003", START + 20 * MINUTE)
     kusto = new_database("silent")
@@ -97,6 +140,7 @@ def test_silent_store_raises_exactly_one_alert(new_database, world):
     assert 15 * MINUTE <= alerts[0][0] - silent.start <= 20 * MINUTE
 
 
+@pytest.mark.kusto
 def test_bad_values_never_block_ingestion(new_database):
     """The update policy is transactional: an error while parsing would stop every message, not one."""
     kusto = new_database("bad_values")
@@ -117,7 +161,7 @@ def test_bad_values_never_block_ingestion(new_database):
     reasons = kusto.query("AppEventsRejected | summarize n = count() by reason")
     assert {r["reason"]: r["n"] for r in reasons} == {
         "missing event_time": 1,
-        "missing event_id": 2,
+        "missing event_id": 3,
         "missing event_id and event_time": 2,
     }
     assert kusto.query("AppEvents | where event_id == 'b' | project no_amount = isnull(amount)") == [
@@ -125,6 +169,7 @@ def test_bad_values_never_block_ingestion(new_database):
     ]
 
 
+@pytest.mark.kusto
 def test_pipeline_health_sees_old_data_and_rejects(new_database):
     kusto = new_database("health")
 
@@ -141,6 +186,7 @@ def test_pipeline_health_sees_old_data_and_rejects(new_database):
 
 
 @on_calm
+@pytest.mark.kusto
 def test_dashboard_queries_run(calm):
     kusto = calm[0]
     path = FABRIC / "rtd_operations.KQLDashboard" / "RealTimeDashboard.json"
@@ -158,6 +204,7 @@ def test_dashboard_queries_run(calm):
 
 
 @on_calm
+@pytest.mark.kusto
 def test_live_model_tables_match_the_functions(calm):
     kusto = calm[0]
     for path in (FABRIC / "sm_operations.SemanticModel" / "definition" / "tables").glob("Live *.tmdl"):
@@ -169,6 +216,7 @@ def test_live_model_tables_match_the_functions(calm):
 
 
 @on_calm
+@pytest.mark.kusto
 def test_eventhouse_item_creates_the_same_schema(calm, new_database):
     item = FABRIC / "eh_ops.Eventhouse/.children/eh_ops.KQLDatabase/DatabaseSchema.kql"
     text = item.read_text(encoding="utf-8")
@@ -182,3 +230,72 @@ def test_eventhouse_item_creates_the_same_schema(calm, new_database):
         return sorted(next(iter(r.values())).replace(kusto.database, "db") for r in rows)
 
     assert schema(exported) == schema(calm[0])
+
+
+@pytest.mark.kusto
+def test_baseline_falls_back_on_cold_start(new_database):
+    kusto = new_database("baseline_cold")
+    for h in range(3):
+        _ingest_payment_bucket(kusto, START - (h + 2) * HOUR, "Bengaluru", "upi_fast", 50, 1, f"cold-{h}")
+    _ingest_payment_bucket(kusto, START - MINUTE, "Bengaluru", "upi_fast", 50, 2, "now")
+    row = kusto.query(f"PaymentFailureStatus(datetime({START.isoformat()}))")[0]
+    assert row["baseline_source"] == "fallback"
+    assert row["baseline_rate"] is None
+    assert (row["max_rate"], row["floor_rate"]) == (0.10, 0.06)
+
+
+@pytest.mark.kusto
+def test_baseline_learns_distinct_rates_per_provider(new_database):
+    kusto = new_database("baseline_distinct")
+    for h in range(8):
+        at = START - (h + 2) * HOUR
+        _ingest_payment_bucket(kusto, at, "Bengaluru", "upi_fast", 200, 3, f"upi-{h}")  # 1.5%
+        _ingest_payment_bucket(kusto, at, "Bengaluru", "netpay", 200, 16, f"net-{h}")  # 8.0%
+    _ingest_payment_bucket(kusto, START - MINUTE, "Bengaluru", "upi_fast", 200, 24, "now-upi")  # 12% spike
+    _ingest_payment_bucket(kusto, START - MINUTE, "Bengaluru", "netpay", 200, 16, "now-net")  # 8% normal
+    rows = {r["provider"]: r for r in kusto.query(f"PaymentFailureStatus(datetime({START.isoformat()}))")}
+    assert rows["upi_fast"]["baseline_source"] == "provider"
+    assert rows["netpay"]["baseline_source"] == "provider"
+    assert abs(rows["upi_fast"]["baseline_rate"] - 0.015) < 0.005
+    assert abs(rows["netpay"]["baseline_rate"] - 0.08) < 0.005
+    assert rows["upi_fast"]["is_breach"] == 1
+    assert rows["netpay"]["is_breach"] == 0
+
+
+@pytest.mark.kusto
+def test_baseline_ignores_active_spike_in_guard_window(new_database):
+    kusto = new_database("baseline_guard")
+    for h in range(8):
+        _ingest_payment_bucket(kusto, START - (h + 2) * HOUR, "Bengaluru", "upi_fast", 100, 2, f"ok-{h}")
+    # 45 minutes of ongoing outage inside the 1h guard window must not pollute the baseline.
+    for m in range(5, 50, 5):
+        _ingest_payment_bucket(kusto, START - m * MINUTE, "Bengaluru", "upi_fast", 50, 30, f"spike-{m}")
+    _ingest_payment_bucket(kusto, START - MINUTE, "Bengaluru", "upi_fast", 50, 30, "now")
+    row = kusto.query(f"PaymentFailureStatus(datetime({START.isoformat()}))")[0]
+    assert row["baseline_source"] == "provider"
+    assert row["baseline_rate"] < 0.04
+    assert row["is_breach"] == 1
+
+
+@pytest.mark.kusto
+def test_baseline_resists_historical_outage_via_median(new_database):
+    kusto = new_database("baseline_median")
+    for h in range(10):
+        _ingest_payment_bucket(kusto, START - (h + 2) * HOUR, "Bengaluru", "upi_fast", 100, 2, f"ok-{h}")
+    for h in range(2):
+        _ingest_payment_bucket(kusto, START - (h + 12) * HOUR, "Bengaluru", "upi_fast", 100, 70, f"hist-spike-{h}")
+    _ingest_payment_bucket(kusto, START - MINUTE, "Bengaluru", "upi_fast", 100, 2, "now")
+    row = kusto.query(f"PaymentFailureStatus(datetime({START.isoformat()}))")[0]
+    assert row["baseline_source"] == "provider"
+    assert abs(row["baseline_rate"] - 0.02) < 0.005
+
+
+@pytest.mark.kusto
+def test_baseline_respects_cap(new_database):
+    kusto = new_database("baseline_cap")
+    for h in range(8):
+        _ingest_payment_bucket(kusto, START - (h + 2) * HOUR, "Bengaluru", "netpay", 100, 40, f"bad-{h}")
+    _ingest_payment_bucket(kusto, START - MINUTE, "Bengaluru", "netpay", 100, 40, "now")
+    row = kusto.query(f"PaymentFailureStatus(datetime({START.isoformat()}))")[0]
+    assert row["baseline_source"] == "provider"
+    assert row["baseline_rate"] == 0.15

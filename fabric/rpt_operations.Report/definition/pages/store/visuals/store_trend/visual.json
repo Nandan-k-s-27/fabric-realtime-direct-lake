@@ -12,6 +12,24 @@
   "visual": {
     "visualType": "lineChart",
     "query": {
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "Date"
+                  }
+                },
+                "Property": "Date"
+              }
+            },
+            "direction": "Ascending"
+          }
+        ],
+        "isDefaultSort": false
+      },
       "queryState": {
         "Category": {
           "projections": [

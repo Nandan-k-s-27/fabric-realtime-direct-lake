@@ -1,19 +1,76 @@
 // Each function takes an optional time so that tests can replay a day; callers in Fabric omit it.
 
+.create-or-alter function with (folder = "operations", docstring = "Robust normal failure rate per provider, excluding the recent guard window") ProviderFailureBaseline(
+    at: datetime = datetime(null),
+    lookback: timespan = 7d,
+    guard: timespan = 1h,
+    bucket: timespan = 1h,
+    min_bucket_attempts: long = 30,
+    min_baseline_buckets: long = 6,
+    min_baseline_attempts: long = 200,
+    baseline_cap: real = 0.15
+) {
+    let until = coalesce(at, now());
+    PaymentsPerMinute
+    | where isnotempty(provider)
+    | where minute >= (until - lookback) and minute < (until - guard)
+    | summarize attempts = sum(attempts), failures = sum(failures)
+        by provider, window_start = bin(minute, bucket)
+    | where attempts >= min_bucket_attempts
+    | extend bucket_rate = todouble(failures) / attempts
+    | summarize
+        baseline_buckets = count(),
+        baseline_attempts = sum(attempts),
+        // Median over healthy-volume hourly buckets resists spike poisoning far better than sum(failures)/sum(attempts).
+        raw_baseline = percentile(bucket_rate, 50)
+        by provider
+    | where baseline_buckets >= min_baseline_buckets and baseline_attempts >= min_baseline_attempts
+    | project provider, baseline_rate = min_of(raw_baseline, baseline_cap), baseline_buckets, baseline_attempts
+}
+
 // One row per city and provider, healthy or not. The Activator needs the healthy rows too: a rule
 // that fires when is_breach "becomes 1" can only fire again after it has seen a 0.
-.create-or-alter function with (folder = "operations", docstring = "Payment failure rate per city and provider over a sliding window") PaymentFailureStatus(at: datetime = datetime(null), window: timespan = 5m, min_attempts: long = 30, max_rate: real = 0.10, floor_rate: real = 0.06) {
+.create-or-alter function with (folder = "operations", docstring = "Payment failure rate per city and provider over a sliding window, compared to each provider's baseline") PaymentFailureStatus(
+    at: datetime = datetime(null),
+    window: timespan = 5m,
+    min_attempts: long = 30,
+    baseline_multiplier: real = 2.5,
+    min_abs_delta: real = 0.05,
+    floor_multiplier: real = 1.5,
+    min_floor_delta: real = 0.02,
+    fallback_max_rate: real = 0.10,
+    fallback_floor_rate: real = 0.06,
+    lookback: timespan = 7d,
+    guard: timespan = 1h,
+    bucket: timespan = 1h,
+    min_bucket_attempts: long = 30,
+    min_baseline_buckets: long = 6,
+    min_baseline_attempts: long = 200,
+    baseline_cap: real = 0.15
+) {
     let until = coalesce(at, now());
     let z = 3.0;
+    let baselines = ProviderFailureBaseline(
+        until, lookback, guard, bucket, min_bucket_attempts,
+        min_baseline_buckets, min_baseline_attempts, baseline_cap
+    );
     PaymentsPerMinute
-    | where minute between ((until - window) .. until)
+    | where isnotempty(city) and isnotempty(provider)
+    | where minute > bin(until - window, 1m) and minute <= bin(until, 1m)
     | summarize attempts = sum(attempts), failures = sum(failures) by city, provider
+    | lookup kind=leftouter baselines on provider
+    | extend has_baseline = isnotnull(baseline_rate)
+    | extend max_rate = iff(has_baseline, max_of(baseline_rate * baseline_multiplier, baseline_rate + min_abs_delta), fallback_max_rate)
+    | extend floor_rate = iff(has_baseline, max_of(baseline_rate * floor_multiplier, baseline_rate + min_floor_delta), fallback_floor_rate)
+    | extend baseline_source = iff(has_baseline, "provider", "fallback")
     | extend failure_rate = todouble(failures) / attempts
-    // Lower end of the Wilson interval. With few attempts 10% is often chance: a healthy provider at
-    // 3% crosses it in 1.2% of windows of 30. Requiring a confident floor removes those pages.
+    // Lower end of the Wilson interval. With few attempts crossing the point threshold can be chance;
+    // requiring a confident floor removes false pages.
     | extend rate_floor = (failure_rate + z * z / (2 * attempts) - z * sqrt(failure_rate * (1 - failure_rate) / attempts + z * z / (4.0 * attempts * attempts))) / (1 + z * z / attempts)
     | extend is_breach = toint(attempts >= min_attempts and failure_rate > max_rate and rate_floor > floor_rate)
-    | project measured_at = until, key = strcat(city, " / ", provider), city, provider, attempts, failures, failure_rate, rate_floor, is_breach
+    | project measured_at = until, key = strcat(city, " / ", provider), city, provider,
+              attempts, failures, failure_rate, rate_floor,
+              baseline_rate, max_rate, floor_rate, baseline_source, baseline_attempts, is_breach
 }
 
 .create-or-alter function with (folder = "operations", docstring = "Only the pairs that need attention") PaymentFailureAlerts(at: datetime = datetime(null)) {
@@ -28,14 +85,14 @@
 .create-or-alter function with (folder = "operations", docstring = "One row per store with recent trade") StoreStatus(at: datetime = datetime(null), silence: timespan = 15m, min_expected: real = 7.0) {
     let until = coalesce(at, now());
     let quiet_from = until - silence;
-    let orders = AppEventsUnique | where event_type == "order_placed" and event_time between ((quiet_from - 1h) .. until);
+    let orders = AppEventsUnique | where event_type == "order_placed" and isnotempty(store_id) and event_time between ((quiet_from - 1h) .. until);
     // When nothing arrives from any store the pipeline is down, and PipelineHealth reports that.
     let feed_alive = toscalar(orders | where event_time > until - 2m | count) > 0;
     orders
     | summarize last_order = max(event_time), before = countif(event_time <= quiet_from) by store_id, city
     | extend expected = before * (silence / 1h)
     | extend is_breach = toint(feed_alive and last_order <= quiet_from and expected >= min_expected)
-    | project measured_at = until, store_id, city, last_order, minutes_silent = (until - last_order) / 1m, expected, is_breach
+    | project measured_at = until, store_id, city, last_order, minutes_silent = max_of((until - last_order) / 1m, 0.0), expected, is_breach
 }
 
 .create-or-alter function with (folder = "operations", docstring = "Only the stores that need attention") SilentStores(at: datetime = datetime(null)) {
@@ -44,20 +101,24 @@
     | order by minutes_silent desc
 }
 
-.create-or-alter function with (folder = "operations", docstring = "One row per pipeline signal, with its limit") PipelineHealth(at: datetime = datetime(null)) {
+.create-or-alter function with (folder = "operations", docstring = "One row per pipeline signal, with its limit") PipelineHealth(at: datetime = datetime(null), min_messages: long = 20) {
     let until = coalesce(at, now());
     let newest = toscalar(AppEvents | where event_time between ((until - 1d) .. until) | summarize max(event_time));
     let good = toscalar(AppEvents | where ingested_at between ((until - 10m) .. until) | count);
     let bad = toscalar(AppEventsRejected | where ingested_at between ((until - 10m) .. until) | count);
     union
-        (print signal = "minutes since newest event", value = coalesce(round((until - newest) / 1m, 2), 1440.0), limit = 2.0),
+        (print signal = "minutes since newest event", value = coalesce(max_of(round((until - newest) / 1m, 2), 0.0), 1440.0), limit = 2.0),
         (print signal = "rejected share, 10 minutes", value = iff(good + bad == 0, 0.0, round(todouble(bad) / (good + bad), 4)), limit = 0.01)
-    | extend is_breach = toint(value > limit)
+    | extend is_breach = toint(iff(signal == "rejected share, 10 minutes", (good + bad) >= min_messages and value > limit, value > limit))
 }
 
-// Raw must equal parsed plus rejected. Late or repeated messages do not change that.
-.create-or-alter function with (folder = "checks", docstring = "Must return balanced = true") RawIsAccountedFor() {
-    print raw = toscalar(AppEventsRaw | count), parsed = toscalar(AppEvents | count), rejected = toscalar(AppEventsRejected | count)
+// Raw must equal parsed plus rejected within the raw retention window. Late or repeated messages do not change that.
+.create-or-alter function with (folder = "checks", docstring = "Must return balanced = true") RawIsAccountedFor(lookback: timespan = 1d, end_lag: timespan = 0m) {
+    let since = ago(lookback);
+    let until = ago(end_lag);
+    print raw = toscalar(AppEventsRaw | where ingestion_time() between (since .. until) | count),
+          parsed = toscalar(AppEvents | where ingestion_time() between (since .. until) | count),
+          rejected = toscalar(AppEventsRejected | where ingestion_time() between (since .. until) | count)
     | extend balanced = raw == parsed + rejected
 }
 

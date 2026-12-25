@@ -144,3 +144,187 @@ def test_a_refund_sends_the_order_again_on_the_refund_day(world, tmp_path):
             rows = pq.read_table(tmp_path / "orders" / f"orders_{day}.parquet").to_pylist()
             seen[day] = next(r["status"] for r in rows if r["order_id"] == str(o.order_id))
         assert list(seen.values()) == ["delivered", "refunded"]
+
+
+def test_faults_validation_rejects_invalid_shares():
+    with pytest.raises(ValueError, match="finite numbers"):
+        Faults(duplicates=-0.1)
+    with pytest.raises(ValueError, match="finite numbers"):
+        Faults(late=float("nan"))
+    with pytest.raises(ValueError, match="sum to at most 1.0"):
+        Faults(duplicates=0.5, late=0.4, missing_fields=0.2)
+
+
+def test_provider_failure_rates_override_default_per_provider(world):
+    rates = {"upi_fast": 0.01, "netpay": 0.25}
+    orders = simulate_live(world, START, END, 240, provider_failure_rates=rates)
+    by_provider: dict[str, list[bool]] = {}
+    for o in orders:
+        for p in o.payments:
+            by_provider.setdefault(p.provider, []).append(not p.succeeded)
+    assert sum(by_provider["upi_fast"]) / len(by_provider["upi_fast"]) < 0.05
+    assert sum(by_provider["netpay"]) / len(by_provider["netpay"]) > 0.15
+
+
+def test_sinks_oauth_scope_and_config_validation(monkeypatch, tmp_path):
+    from generator import sinks
+
+    assert sinks._oauth_scope("ns.servicebus.windows.net:9093") == "https://ns.servicebus.windows.net/.default"
+    assert (
+        sinks._oauth_scope(" https://a.servicebus.windows.net:9093 , b.servicebus.windows.net:9093 ")
+        == "https://a.servicebus.windows.net/.default"
+    )
+    with pytest.raises(ValueError, match="no valid host"):
+        sinks._oauth_scope(" :9093")
+
+    monkeypatch.setenv("EVENTSTREAM_AUTH", "bogus")
+    with pytest.raises(ValueError, match="EVENTSTREAM_AUTH must be none, sas or entra"):
+        sinks.kafka_config()
+
+    # Local callers pass auth="none" so EVENTSTREAM_AUTH cannot leak into local Docker Kafka.
+    assert "security.protocol" not in sinks.kafka_config(auth="none")
+
+    monkeypatch.delenv("EVENTSTREAM_CONNECTION_STRING", raising=False)
+    monkeypatch.delenv("KEY_VAULT_URL", raising=False)
+    with pytest.raises(ValueError, match="KEY_VAULT_URL"):
+        sinks.kafka_config(auth="sas")
+
+    with pytest.raises(ValueError, match="No parquet files"):
+        sinks.upload(tmp_path, "acct", "landing")
+
+
+def test_sinks_key_vault_empty_secret_raises_runtime_error(monkeypatch):
+    import sys
+    import types
+
+    from generator import sinks
+
+    monkeypatch.delenv("EVENTSTREAM_CONNECTION_STRING", raising=False)
+    monkeypatch.setenv("KEY_VAULT_URL", "https://example.vault.azure.net")
+
+    fake_identity = types.SimpleNamespace(DefaultAzureCredential=lambda: object())
+
+    class FakeSecretClient:
+        def __init__(self, vault, cred):
+            self.vault = vault
+
+        def get_secret(self, name):
+            return types.SimpleNamespace(value=None)
+
+    fake_kv = types.SimpleNamespace(SecretClient=FakeSecretClient)
+    monkeypatch.setitem(sys.modules, "azure.identity", fake_identity)
+    monkeypatch.setitem(sys.modules, "azure.keyvault.secrets", fake_kv)
+    with pytest.raises(RuntimeError, match="has no value"):
+        sinks.kafka_config(auth="sas")
+
+
+def test_cli_validation_and_empty_history(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from generator import cli, sinks
+
+    empty_out = tmp_path / "empty_history"
+    args = SimpleNamespace(
+        seed=7,
+        customers=0,
+        duplicates=0.0,
+        late=0.0,
+        missing_fields=0.0,
+        days=2,
+        first_day=date(2026, 9, 1),
+        defects=0.0,
+        out=str(empty_out),
+    )
+    cli.history(args)
+    assert (empty_out / "events.jsonl").read_bytes() == b""
+
+    live_base = dict(
+        seed=7,
+        customers=50,
+        duplicates=0.0,
+        late=0.0,
+        missing_fields=0.0,
+        minutes=5,
+        rate=10,
+        fault_after=1,
+        spike=None,
+        spike_minutes=2,
+        silent_store=None,
+        topic="t",
+    )
+    with pytest.raises(ValueError, match="--minutes"):
+        cli.live(SimpleNamespace(**(live_base | {"minutes": 0})))
+    with pytest.raises(ValueError, match="--rate"):
+        cli.live(SimpleNamespace(**(live_base | {"rate": -1})))
+    with pytest.raises(ValueError, match="--fault-after"):
+        cli.live(SimpleNamespace(**(live_base | {"spike": "Bengaluru/upi_fast", "fault_after": 5})))
+    with pytest.raises(ValueError, match="--silent-store"):
+        cli.live(SimpleNamespace(**(live_base | {"silent_store": "S999"})))
+
+    bad_jsonl = tmp_path / "bad.jsonl"
+    bad_jsonl.write_bytes(b"\n{not json}\n")
+    with pytest.raises(ValueError, match="invalid JSON"):
+        cli.replay(SimpleNamespace(file=str(bad_jsonl), topic="t"))
+
+    sent_batches = []
+    monkeypatch.setattr(sinks, "send", lambda batch, topic, realtime=False: sent_batches.append(batch) or {})
+    good_jsonl = tmp_path / "good.jsonl"
+    good_jsonl.write_bytes(b'\n{"order_id": 123}\n{"event_id": "x"}\n')
+    cli.replay(SimpleNamespace(file=str(good_jsonl), topic="t"))
+    assert [(m.key, m.body) for m in sent_batches[0]] == [
+        ("123", b'{"order_id": 123}'),
+        ("", b'{"event_id": "x"}'),
+    ]
+
+
+def test_activator_query_render_null_safety_and_vanished_key_expiry():
+    from local.activator import Activator, Rule, _render_query
+
+    ts = datetime(2026, 10, 1, 12, tzinfo=UTC)
+    assert (
+        _render_query("PaymentFailureStatus() | where x == now()", ts)
+        == "PaymentFailureStatus(datetime(2026-10-01T12:00:00+00:00)) | where x == now()"
+    )
+
+    class FakeKusto:
+        def __init__(self, responses):
+            self.responses = iter(responses)
+
+        def query(self, text):
+            return next(self.responses)
+
+    act = Activator(
+        FakeKusto(
+            [
+                [{"key": "a", "attempts": 40, "is_breach": 1}, {"key": "b", "attempts": 10, "is_breach": None}],
+                [{"key": "a", "attempts": 40, "is_breach": 1}],
+                [{"key": "b", "attempts": 10, "is_breach": 0}],  # "a" vanished -> cleared
+                [{"key": "a", "attempts": 40, "is_breach": 1}],  # "a" returns breaching -> re-alerts!
+            ]
+        )
+    )
+    act.rules = [Rule("Pay", "PaymentFailureStatus()", "key", "is_breach", 0.5)]
+    assert act.evaluate() == [("Pay", "a")]
+    assert act.evaluate() == []
+    assert act.evaluate() == []
+    assert act.evaluate() == [("Pay", "a")]
+
+
+def test_kusto_client_retries_transient_503():
+    import httpx
+
+    from local.kusto import Kusto
+
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls < 2:
+            return httpx.Response(503, text="busy")
+        return httpx.Response(200, json={"Tables": [{"Columns": [{"ColumnName": "ok"}], "Rows": [[1]]}]})
+
+    with Kusto("http://kusto.test", "ops", retries=3) as client:
+        client._http = httpx.Client(base_url="http://kusto.test", transport=httpx.MockTransport(handler))
+        assert client.query("print ok = 1") == [{"ok": 1}]
+    assert calls == 2

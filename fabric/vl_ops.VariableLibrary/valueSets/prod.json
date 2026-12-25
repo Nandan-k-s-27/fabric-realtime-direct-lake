@@ -1,0 +1,9 @@
+{
+  "name": "prod",
+  "variableOverrides": [
+    {
+      "name": "stage",
+      "value": "prod"
+    }
+  ]
+}

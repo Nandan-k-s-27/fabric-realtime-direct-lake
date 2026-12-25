@@ -61,12 +61,14 @@ Every fault has a switch: `--duplicates`, `--late`, `--missing-fields`, `--spike
 
 ## Run it in Fabric
 
-Follow [First setup in Fabric](docs/runbook.md#first-setup-in-fabric). Then:
+Follow [First setup in Fabric](docs/runbook.md#first-setup-in-fabric). Note that Fabric Git Integration requires a **SHA-1** repository; see [docs/promotion.md](docs/promotion.md#git-hash-format-constraint-sha-1-vs-sha-256).
 
 | Command | What it does |
 |---|---|
 | `opsgen upload` | Copies the daily files to ADLS |
-| `opsdeploy sync`, `check`, `promote` | Git to dev, tests, dev to test to prod: [docs/promotion.md](docs/promotion.md) |
+| `opsdeploy create-pipeline` | Creates the deployment pipeline and assigns the three workspaces |
+| `opsdeploy sync`, `check`, `promote` | Git to dev, apply views and run tests, dev to test to prod: [docs/promotion.md](docs/promotion.md) |
+| `opsdeploy release --stage <dev\|test\|prod>` | Publishes directly from checkout with `fabric-cicd` (works with SHA-256 repos) |
 | `opscap experiment` | The F2 and F4 test, including pause and resume: [docs/capacity-report.md](docs/capacity-report.md) |
 
 ## What was measured
@@ -99,7 +101,7 @@ Local speed says nothing about Fabric, and the emulator's licence forbids benchm
 
 | Command | Needs | Checks |
 |---|---|---|
-| `pytest -n 4 --dist loadgroup -m "not kusto and not kafka and not spark and not fabric"` | nothing | Generator, item definitions, deployment and capacity code |
+| `pytest -n auto --dist loadgroup -m "not kusto and not kafka and not spark and not fabric"` | nothing | Generator, item definitions, deployment and capacity code |
 | `pytest -n 4 --dist loadgroup -m "kusto or kafka"` | `docker compose up -d --wait` | Raw = parsed + rejected, no duplicates, one alert per incident |
 | `pytest -m spark` | Java | Gold equals the generator's totals, and the checks catch damage |
 | `dotnet run tests/tmdl/check.cs` | .NET 10 SDK | The semantic model loads in Microsoft's parser |
@@ -123,5 +125,5 @@ docs/        architecture, promotion, runbook, capacity report, exam map
 ## What I would change next
 
 - Run the capacity experiment and fill in its report.
-- Move the per-stage values from portal rules to a variable library, so that they are reviewed like code.
-- Learn the normal failure rate per provider instead of using one limit for all.
+- Vendor the official Variable Library JSON schemas in `tests/schemas/` once online, and migrate the remaining portal rules when Fabric adds native Variable Library binding for Direct Lake semantic models.
+- Exercise the new `ProviderFailureBaseline()` per-provider alert threshold against a live Fabric Eventhouse.
